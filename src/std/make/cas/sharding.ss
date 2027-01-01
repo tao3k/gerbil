@@ -1058,82 +1058,87 @@
                              (shard-count (parse-host-shards-from-linker-info linfo)))
                         (let-values (((meta-cc meta-ldp meta-ld meta-pc?)
                                       (cas-extract-c-meta-info linfo tc)))
-                          (let* ((eff-cc-opts   (append meta-cc cc-opts))
-                                 (meta-ext-pre  (cas-resolve-external-lib-digests store (append meta-ldp meta-ld)))
-                                 (sharded?      (and (fx> shard-count 1)
-                                                     (cas-sharding-allowed? tc 'dyn eff-cc-opts)))
-                                 (single-step?  (and (not sharded?) (not meta-pc?))))
-                            (let-values (((hdrs shard-cnt build-tag)
-                                          (if single-step?
-                                            ;; Single-TU unsharded module: compile and link `.c -> .o1`
-                                            ;; in one C compiler invocation without redundant `s0.o`
-                                            ;; slicing, intermediate object I/O, or duplicate shard CAS write.
-                                            (let* ((opt-flags   (cas-track-opt-flags tc track))
-                                                   (pch-flags   (cas-ensure-two-stage-pch!
-                                                                 tc (cas-store-root store) 'dyn
-                                                                 track: track
-                                                                 extra-cc-opts: eff-cc-opts))
-                                                   (reloc-flags (cas-relocation-cc-flags
-                                                                 tc srcdir: srcdir libdir: libdir))
-                                                   (depfile     (and ffi? (path-expand "s0.d" work-dir)))
-                                                   (dep-flags   (if depfile ["-MD" "-MF" depfile] []))
-                                                   (orig-inc    (if (and orig-c-dir (not (string-empty? orig-c-dir)))
-                                                                  [(string-append "-I" orig-c-dir)]
-                                                                  []))
-                                                   (lto-cache   (cas-thinlto-cache-flags
-                                                                 tc (cas-store-root store)
-                                                                 (append meta-ldp ld-prelude meta-ld ld-opts))))
-                                              (run-process [tc.cc
-                                                            opt-flags ...
-                                                            tc.flags-dyn ...
-                                                            tc.defs-dyn ...
-                                                            (string-append "-I" tc.gambit-incdir)
-                                                            orig-inc ...
-                                                            (string-append "-I" work-dir)
-                                                            pch-flags ...
-                                                            reloc-flags ...
-                                                            eff-cc-opts ...
-                                                            dep-flags ...
-                                                            meta-ldp ...
-                                                            ld-prelude ...
-                                                            lto-cache ...
-                                                            "-o" tmp-o1
-                                                            tmp-c
-                                                            meta-ld ...
-                                                            ld-opts ...]
-                                                           stdin-redirection: #f
-                                                           stdout-redirection: #f
-                                                           stderr-redirection: #f
-                                                           coprocess: void)
-                                              (values (and depfile (cas-parse-cc-depfile depfile tmp-c))
-                                                      1
-                                                      'direct-built))
-                                            (let-values (((objs sh-hdrs sh-mldp sh-mld sh-mpc?)
-                                                          (cas-compile-sharded-c-files!
-                                                           store tc tmp-c work-dir
-                                                           mode: 'dyn
-                                                           track: track
-                                                           ffi?: ffi?
-                                                           extra-cc-opts: cc-opts
-                                                           srcdir: srcdir
-                                                           libdir: libdir
-                                                           orig-c-dir: orig-c-dir
-                                                           lease: lease)))
-                                              (if sh-mpc?
-                                                ;; Embedded `(##meta-info pkg-config ...)` in `.c`: delegate C->o1 link to `gsc`
-                                                (let (runner (or fallback-run
-                                                                 (lambda (prog args)
-                                                                   (run-process [prog args ...]
-                                                                                stdin-redirection: #f
-                                                                                stdout-redirection: #f
-                                                                                stderr-redirection: #f
-                                                                                coprocess: void))))
-                                                  (runner tc.gsc-path
-                                                          [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
-                                                           rt-opts ...
-                                                           "-o" tmp-o1
-                                                           compile-opts ...
-                                                           tmp-c]))
+                          (if meta-pc?
+                            ;; Embedded `(##meta-info pkg-config ...)` resolves dynamic external
+                            ;; flags/headers/libs via `gsc`: delegate directly without running
+                            ;; `tc.cc` without pkg-config cflags and fail closed (never publish
+                            ;; unverified pkg-config outputs into shared CAS).
+                            (let (runner (or fallback-run
+                                             (lambda (prog args)
+                                               (run-process [prog args ...]
+                                                            stdin-redirection: #f
+                                                            stdout-redirection: #f
+                                                            stderr-redirection: #f
+                                                            coprocess: void))))
+                              (runner tc.gsc-path
+                                      [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                       rt-opts ...
+                                       "-o" tmp-o1
+                                       compile-opts ...
+                                       tmp-c])
+                              (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
+                              'pkg-config-built)
+                            (let* ((eff-cc-opts   (append meta-cc cc-opts))
+                                   (meta-ext-pre  (cas-resolve-external-lib-digests store (append meta-ldp meta-ld)))
+                                   (sharded?      (and (fx> shard-count 1)
+                                                       (cas-sharding-allowed? tc 'dyn eff-cc-opts)))
+                                   (single-step?  (not sharded?)))
+                              (let-values (((hdrs shard-cnt build-tag)
+                                            (if single-step?
+                                              ;; Single-TU unsharded module: compile and link `.c -> .o1`
+                                              ;; in one C compiler invocation without redundant `s0.o`
+                                              ;; slicing, intermediate object I/O, or duplicate shard CAS write.
+                                              (let* ((opt-flags   (cas-track-opt-flags tc track))
+                                                     (pch-flags   (cas-ensure-two-stage-pch!
+                                                                   tc (cas-store-root store) 'dyn
+                                                                   track: track
+                                                                   extra-cc-opts: eff-cc-opts))
+                                                     (reloc-flags (cas-relocation-cc-flags
+                                                                   tc srcdir: srcdir libdir: libdir))
+                                                     (depfile     (and ffi? (path-expand "s0.d" work-dir)))
+                                                     (dep-flags   (if depfile ["-MD" "-MF" depfile] []))
+                                                     (orig-inc    (if (and orig-c-dir (not (string-empty? orig-c-dir)))
+                                                                    [(string-append "-I" orig-c-dir)]
+                                                                    []))
+                                                     (lto-cache   (cas-thinlto-cache-flags
+                                                                   tc (cas-store-root store)
+                                                                   (append meta-ldp ld-prelude meta-ld ld-opts))))
+                                                (run-process [tc.cc
+                                                              opt-flags ...
+                                                              tc.flags-dyn ...
+                                                              tc.defs-dyn ...
+                                                              (string-append "-I" tc.gambit-incdir)
+                                                              orig-inc ...
+                                                              (string-append "-I" work-dir)
+                                                              pch-flags ...
+                                                              reloc-flags ...
+                                                              eff-cc-opts ...
+                                                              dep-flags ...
+                                                              meta-ldp ...
+                                                              ld-prelude ...
+                                                              lto-cache ...
+                                                              "-o" tmp-o1
+                                                              tmp-c
+                                                              meta-ld ...
+                                                              ld-opts ...]
+                                                             stdin-redirection: #f
+                                                             stdout-redirection: #f
+                                                             stderr-redirection: #f
+                                                             coprocess: void)
+                                                (values (and depfile (cas-parse-cc-depfile depfile tmp-c))
+                                                        1
+                                                        'direct-built))
+                                              (let-values (((objs sh-hdrs sh-mldp sh-mld _sh-mpc?)
+                                                            (cas-compile-sharded-c-files!
+                                                             store tc tmp-c work-dir
+                                                             mode: 'dyn
+                                                             track: track
+                                                             ffi?: ffi?
+                                                             extra-cc-opts: cc-opts
+                                                             srcdir: srcdir
+                                                             libdir: libdir
+                                                             orig-c-dir: orig-c-dir
+                                                             lease: lease)))
                                                 (let (lto-cache (cas-thinlto-cache-flags
                                                                  tc (cas-store-root store)
                                                                  (append sh-mldp ld-prelude sh-mld ld-opts)))
@@ -1151,47 +1156,47 @@
                                                                stdin-redirection: #f
                                                                stdout-redirection: #f
                                                                stderr-redirection: #f
-                                                               coprocess: void)))
-                                              (values sh-hdrs (length objs) 'shard-built)))))
-                              (let* ((out-ns        (or (cas-file-mtime-ns tmp-o1) 0))
-                                     (o1-fmt        (cas-detect-o1-format tmp-o1))
-                                     (o1-dig        #f)
-                                     (meta-ext-post (cas-resolve-external-lib-digests store (append meta-ldp meta-ld)))
-                                     (meta-paths    (map car meta-ext-post))
-                                     (same-in?      (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
-                                                         (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
-                                                           (and (string? post-dig) (string=? scm-dig post-dig)))
-                                                         (equal? (cas-resolve-external-lib-digests store (append ld-prelude ld-opts))
-                                                                 ext-lib-digs)
-                                                         (equal? meta-ext-post meta-ext-pre))))
-                                (when same-in?
-                                  (if (and (not ffi?) (null? meta-paths))
-                                    (let (man (cas-publish-manifest! store base-k
-                                                                     [(cons o1-name tmp-o1)]
-                                                                     meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
-                                                                     lease: lease
-                                                                     detect-drift?: refresh?))
-                                      (using (m man :- CasManifest)
-                                        (when (pair? m.outputs)
-                                          (set! o1-dig (: (vector-ref (car m.outputs) 1) :string)))))
-                                    (let (all-deps
-                                          (list-sort string<?
-                                                     (let ((seen (make-hash-table)))
-                                                       (for-each (cut hash-put! seen <> #t) (or hdrs '()))
-                                                       (for-each (cut hash-put! seen <> #t) meta-paths)
-                                                       (hash-keys seen))))
-                                      (when (and (or (not ffi?) (pair? hdrs)) (pair? all-deps))
-                                        (publish-two-level-ffi-manifest!
-                                         store base-k 'gerbil-dyn-ffi-o1 all-deps out-ns
-                                         [(cons o1-name tmp-o1)]
-                                         [kind: 'dyn-ffi-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
-                                         lease
-                                         detect-drift?: refresh?))))
-                                  (cas-reset-toolchain-faults! store tc.abi-key))
-                                (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
-                                (when (string? o1-dig)
-                                  (cas-record-file-sha256! o1-dest (: o1-dig :string) store))
-                                build-tag))))))
+                                                               coprocess: void))
+                                                (values sh-hdrs (length objs) 'shard-built)))))
+                                (let* ((out-ns        (or (cas-file-mtime-ns tmp-o1) 0))
+                                       (o1-fmt        (cas-detect-o1-format tmp-o1))
+                                       (o1-dig        #f)
+                                       (meta-ext-post (cas-resolve-external-lib-digests store (append meta-ldp meta-ld)))
+                                       (meta-paths    (map car meta-ext-post))
+                                       (same-in?      (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                                           (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                             (and (string? post-dig) (string=? scm-dig post-dig)))
+                                                           (equal? (cas-resolve-external-lib-digests store (append ld-prelude ld-opts))
+                                                                   ext-lib-digs)
+                                                           (equal? meta-ext-post meta-ext-pre))))
+                                  (when same-in?
+                                    (if (and (not ffi?) (null? meta-paths))
+                                      (let (man (cas-publish-manifest! store base-k
+                                                                       [(cons o1-name tmp-o1)]
+                                                                       meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
+                                                                       lease: lease
+                                                                       detect-drift?: refresh?))
+                                        (using (m man :- CasManifest)
+                                          (when (pair? m.outputs)
+                                            (set! o1-dig (: (vector-ref (car m.outputs) 1) :string)))))
+                                      (let (all-deps
+                                            (list-sort string<?
+                                                       (let ((seen (make-hash-table)))
+                                                         (for-each (cut hash-put! seen <> #t) (or hdrs '()))
+                                                         (for-each (cut hash-put! seen <> #t) meta-paths)
+                                                         (hash-keys seen))))
+                                        (when (and (or (not ffi?) (pair? hdrs)) (pair? all-deps))
+                                          (publish-two-level-ffi-manifest!
+                                           store base-k 'gerbil-dyn-ffi-o1 all-deps out-ns
+                                           [(cons o1-name tmp-o1)]
+                                           [kind: 'dyn-ffi-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
+                                           lease
+                                           detect-drift?: refresh?))))
+                                    (cas-reset-toolchain-faults! store tc.abi-key))
+                                  (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
+                                  (when (string? o1-dig)
+                                    (cas-record-file-sha256! o1-dest (: o1-dig :string) store))
+                                  build-tag)))))))
                     ;; Fast single-pass delegation to Gambit's zero-fork direct-exec + prebuilt
                     ;; dyn two-phase PCH (or Direct-MIR #!GMIRB when GAMBIT_DIRECT_MIR is active).
                     ;; Preserves `simple-cc-opts?` (no injected `-ffile-prefix-map`) so neither
@@ -1411,7 +1416,8 @@
                                    outs-spec
                                    [kind: 'static-ffi-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
                                    lease
-                                   detect-drift?: refresh?))))
+                                   detect-drift?: refresh?)))
+                              (cas-reset-toolchain-faults! store tc.abi-key))
                             (cas-atomic-place-file! tmp-c c-dest executable?: #f)
                             (cas-atomic-place-file! tmp-o o-dest executable?: #f)
                             (if (and tmp-bmir (file-exists? tmp-bmir))
@@ -1488,5 +1494,6 @@
                                        [(cons (path-strip-directory dest-bin) dest-bin)]
                                        meta: [kind: 'exe-bin mir-sidecars: (length sidecars)]
                                        lease: lease
-                                       detect-drift?: refresh?))))
+                                       detect-drift?: refresh?)
+                (cas-reset-toolchain-faults! store tc.abi-key))))
           'built)))))

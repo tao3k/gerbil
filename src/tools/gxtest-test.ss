@@ -780,4 +780,76 @@
                     (check (not (string=? k3 k1)) => #t))))
               (if saved-env
                 (setenv env-var saved-env)
-                (setenv env-var)))))))))
+                (setenv env-var)))))))
+
+    (test-case "CAS serial multi-file gxtest refreshes memoized external inputs after uncached mutation"
+      (call-with-temporary-directory "gxtest-cas-serial-refresh-"
+        (lambda (directory)
+          (def cas-dir  (path-expand "cas-store" directory))
+          (def shared-f (path-expand "shared-state.txt" directory))
+          (def seen-log (path-expand "seen.log" directory))
+          (write-file-string shared-f "state-v1")
+          ;; Test 1 mutates shared-state.txt from state-v1 -> state-v2
+          (write-fixture directory "a-mutator-test.ss"
+            `((import :std/test :std/misc/ports)
+              (export a-mutator-test)
+              (def a-mutator-test
+                (test-suite "mutator"
+                  (test-case "mutates shared input"
+                    (call-with-output-file ,shared-f
+                      (lambda (p) (display "state-v2" p)))
+                    (check #t => #t))))))
+          ;; Test 2 reads shared-state.txt and logs what it observed
+          (write-fixture directory "b-reader-test.ss"
+            `((import :std/test :std/misc/ports)
+              (export b-reader-test)
+              (def b-reader-test
+                (test-suite "reader"
+                  (test-case "observes current shared input"
+                    (let (v (read-file-string ,shared-f))
+                      (call-with-output-file [path: ,seen-log append: #t create: 'maybe]
+                        (lambda (p) (display v p) (newline p)))
+                      (check (string? v) => #t)))))))
+          (def cas-env ["GERBIL_CAS=1"
+                        (string-append "GERBIL_CAS_DIR=" cas-dir)
+                        (string-append "GERBIL_CAS_EXTRA_INPUTS=" shared-f)])
+          ;; First populate a pass receipt for b-reader-test.ss under state-v1
+          (let-values (((st0 _out0) (run-cli directory ["-v" "0" "b-reader-test.ss"] env: cas-env)))
+            (check st0 => 0)
+            (check (call-with-input-file seen-log read-all-as-lines) => '("state-v1")))
+          ;; Now run BOTH a-mutator-test.ss and b-reader-test.ss in a single serial invocation.
+          ;; a-mutator-test.ss changes shared-state.txt to state-v2; b-reader-test.ss MUST NOT
+          ;; reuse stale pre-run memoized state-v1 digest and hit the stale state-v1 pass receipt!
+          (let-values (((st1 _out1) (run-cli directory ["-v" "0" "a-mutator-test.ss" "b-reader-test.ss"] env: cas-env)))
+            (check st1 => 0)
+            (check (call-with-input-file seen-log read-all-as-lines) => '("state-v1" "state-v2")))
+          ;; Darwin DYLD_LIBRARY_PATH must take precedence over DYLD_FALLBACK_LIBRARY_PATH
+          (cond-expand
+            (darwin
+             (let ((dir-pri (path-expand "dyld-pri" directory))
+                   (dir-fb  (path-expand "dyld-fb" directory))
+                   (saved-p (getenv "DYLD_LIBRARY_PATH" #f))
+                   (saved-f (getenv "DYLD_FALLBACK_LIBRARY_PATH" #f)))
+               (create-directory* dir-pri)
+               (create-directory* dir-fb)
+               (write-file-string (path-expand "libprio.dylib" dir-pri) "pri-v1")
+               (write-file-string (path-expand "libprio.dylib" dir-fb) "fb-v1")
+               (unwind-protect
+                 (begin
+                   (setenv "DYLD_LIBRARY_PATH" dir-pri)
+                   (setenv "DYLD_FALLBACK_LIBRARY_PATH" dir-fb)
+                   (let* ((store (open-cas-store cas-dir))
+                          (tf    (path-expand "b-reader-test.ss" directory))
+                          (k1    (cas-gxtest-pass-key (make-gxtest-cas-context store) tf)))
+                     (check (string? k1) => #t)
+                     ;; Mutating fallback-shadowed lib must NOT change pass key
+                     (write-file-string (path-expand "libprio.dylib" dir-fb) "fb-v2-shadowed")
+                     (check (cas-gxtest-pass-key (make-gxtest-cas-context store) tf) => k1)
+                     ;; Mutating primary DYLD_LIBRARY_PATH lib MUST invalidate pass key
+                     (write-file-string (path-expand "libprio.dylib" dir-pri) "pri-v2-active")
+                     (let (k2 (cas-gxtest-pass-key (make-gxtest-cas-context store) tf))
+                       (check (string? k2) => #t)
+                       (check (not (string=? k2 k1)) => #t))))
+                 (if saved-p (setenv "DYLD_LIBRARY_PATH" saved-p) (setenv "DYLD_LIBRARY_PATH"))
+                 (if saved-f (setenv "DYLD_FALLBACK_LIBRARY_PATH" saved-f) (setenv "DYLD_FALLBACK_LIBRARY_PATH")))))
+            (else (void))))))))

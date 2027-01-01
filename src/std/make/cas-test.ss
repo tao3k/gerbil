@@ -2314,4 +2314,138 @@
                                                             [(cons 'rcpkg/m src-f)]
                                                             srcdir: rc-src clean-noop?: #t)
                        (let (repaired (call-with-input-file rp read))
-                         (check (and (pair? repaired) (eq? (car repaired) 'gerbil-cas-root)) => #t)))))))))))
+                         (check (and (pair? repaired) (eq? (car repaired) 'gerbil-cas-root)) => #t))))
+
+                   ;; 33. Unified CasStore <-> StatIndex Clock-Skew Coherence &
+                   ;;     Future-HWM Shard Quarantine:
+                   (let* ((u-store  (open-cas-store (path-expand "cas-unified-skew-1" root)))
+                          (u-store2 (open-cas-store (path-expand "cas-unified-skew-2" root)))
+                          (u-dir    (path-expand "skew-files" root))
+                          (f1       (path-expand "f1.ss" u-dir))
+                          (f2       (path-expand "f2.ss" u-dir)))
+                     (create-directory* u-dir)
+                     (write-file-string f1 "(def a 1)\n")
+                     (write-file-string f2 "(def b 2)\n")
+                     ;; 33a. Future-HWM on-disk stat shard in u-store2 quarantines shard,
+                     ;;      computes true digest, AND propagates clock-skew into CasStore!
+                     (let* ((np2    (path-normalize (path-expand f2)))
+                            (sig2   (cas-file-stat-sig np2))
+                            (dir2   (path-directory np2))
+                            (sdir   (path-expand "stat-cache" (cas-store-root u-store2)))
+                            (sf     (path-expand (string-append (substring (cas-sha256-hex-string dir2) 0 20) ".sexp") sdir))
+                            (future (+ (time->seconds (current-time)) 3600.0))
+                            (real-d (cas-sha256-hex-file np2)))
+                       (create-directory* sdir)
+                       (call-with-output-file sf
+                         (lambda (p)
+                           (write (list 'gerbil-cas-stat
+                                        (list (vector "sha256:f2.ss" sig2 "0000000000000000000000000000000000000000000000000000000000000000"))
+                                        future)
+                                  p)
+                           (newline p)))
+                       (check (cas-store-clock-skewed? u-store2) => #f)
+                       (check (cas-file-sha256-memo f2 u-store2) => real-d)
+                       (check (cas-store-clock-skewed? u-store2) => #t))
+                     ;; 33b. Backward clock jump in CasStore immediately invalidates
+                     ;;      StatIndex `mod-deps` lookups without disk-shard thrash.
+                     (cas-module-deps-store! u-store f1 "abi-test" 'skew/f1 '() '() [f1])
+                     (check (vector? (cas-module-deps-lookup u-store f1 "abi-test")) => #t)
+                     (check (cas-store-observe-clock! u-store (- (time->seconds (current-time)) 120.0)) => #f)
+                     (check (cas-store-clock-skewed? u-store) => #t)
+                     (check (cas-module-deps-lookup u-store f1 "abi-test") => #f))
+
+                   ;; 34. Live-Stamp Invalidation in `cas-current-toolchain` &
+                   ;;     Transient-Signal vs Deterministic-Rejection PCH Governance:
+                   (let* ((tc-root  (path-expand "fake-tc" root))
+                          (tc-bin   (path-expand "bin" tc-root))
+                          (tc-inc   (path-expand "include" tc-root))
+                          (tc-lib   (path-expand "lib/gerbil" tc-root))
+                          (fake-gsc (path-expand "gsc" tc-bin))
+                          (fake-gb  (path-expand "gambuild-C" tc-bin))
+                          (fake-h   (path-expand "gambit.h" tc-inc))
+                          (fake-ph  (path-expand "gambit-pch.h" tc-inc))
+                          (fake-cc  (path-expand "fake-cc.sh" tc-bin))
+                          (pch-cas  (path-expand "cas-pch-gov" root))
+                          (saved-bp  (getenv "GERBIL_BUILD_PREFIX" #f))
+                          (saved-gsc (getenv "GERBIL_GSC" #f))
+                          (saved-cc  (getenv "CC" #f))
+                          (saved-dir (getenv "GERBIL_CAS_DIR" #f)))
+                     (for-each create-directory* [tc-bin tc-inc tc-lib pch-cas])
+                     (write-file-string fake-gsc "#!/bin/sh\nexit 0\n")
+                     (ffi-cas-chmod fake-gsc #o755)
+                     (write-file-string fake-gb
+                       (string-append "C_COMPILER=\"" fake-cc "\"\n"
+                                      "FLAGS_OBJ=\"-fPIC\"\nFLAGS_DYN=\"-fPIC\"\n"
+                                      "FLAGS_EXE=\"\"\nFLAGS_OPT=\"-O2\"\n"
+                                      "DEFS_OBJ=\"\"\nDEFS_DYN=\"\"\nDEFS_EXE=\"\"\nLIBS=\"\"\n"
+                                      "GAMBIT_PCH_MODE=\"include-pch\"\n"))
+                     (ffi-cas-chmod fake-gb #o755)
+                     (write-file-string fake-h "/* ___GAMBIT_PCH_BUILD v1 */\n")
+                     (write-file-string fake-ph "#include \"gambit.h\"\n")
+                     (write-file-string (path-expand "core.ssi" tc-lib) "prelude: :gerbil/core\n")
+                     (write-file-string (path-expand "builtin.ssxi" tc-lib) "prelude: :gerbil/core\n")
+                     ;; Start with a fake compiler that terminates via SIGTERM (transient abort)
+                     (write-file-string fake-cc
+                       "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"clang version 19.0.0\"; exit 0; fi\nkill -TERM $$\n")
+                     (ffi-cas-chmod fake-cc #o755)
+                     (unwind-protect
+                       (begin
+                         (setenv "GERBIL_BUILD_PREFIX" tc-root)
+                         (setenv "GERBIL_GSC" fake-gsc)
+                         (setenv "CC" fake-cc)
+                         (setenv "GERBIL_CAS_DIR" pch-cas)
+                         (cas-reset-toolchain-cache!)
+                         (let* ((tc1  (cas-current-toolchain))
+                                (abi1 (CasToolchain-abi-key tc1)))
+                           ;; 34a. Transient signal abort MUST NOT write `pch.unsupported`!
+                           (check (cas-ensure-two-stage-pch! tc1 pch-cas 'obj track: 'prod) => '())
+                           (let* ((inc-tag (substring (cas-sha256-hex-string (CasToolchain-gambit-incdir tc1)) 0 12))
+                                  (fail-f  (path-expand (string-append "pch/e1/obj-prod-" inc-tag "/pch.unsupported")
+                                                        (cas-toolchain-scope-dir pch-cas abi1))))
+                             (check (file-exists? fail-f) => #f)
+                             ;; 34b. Deterministic compiler exit 1 MUST atomically write `pch.unsupported`!
+                             (write-file-string fake-cc
+                               "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"clang version 19.0.0\"; exit 0; fi\nexit 1\n")
+                             (ffi-cas-chmod fake-cc #o755)
+                             (check (cas-ensure-two-stage-pch! tc1 pch-cas 'obj track: 'prod) => '())
+                             (check (file-exists? fail-f) => #t))
+                           ;; 34c. In-place edit to `gambit.h` (without `cas-reset-toolchain-cache!`)
+                           ;;      MUST immediately invalidate `+cached-toolchain+` and update `abi-key`!
+                           (write-file-string fake-h "/* ___GAMBIT_PCH_BUILD v2 extended header */\n")
+                           (let* ((tc2  (cas-current-toolchain))
+                                  (abi2 (CasToolchain-abi-key tc2)))
+                             (check (not (string=? abi1 abi2)) => #t))))
+                       (if saved-bp  (setenv "GERBIL_BUILD_PREFIX" saved-bp)  (setenv "GERBIL_BUILD_PREFIX"))
+                       (if saved-gsc (setenv "GERBIL_GSC" saved-gsc)          (setenv "GERBIL_GSC"))
+                       (if saved-cc  (setenv "CC" saved-cc)                   (setenv "CC"))
+                       (if saved-dir (setenv "GERBIL_CAS_DIR" saved-dir)      (setenv "GERBIL_CAS_DIR"))
+                       (cas-reset-toolchain-cache!)))
+
+                   ;; 35. Depfile Colon-in-Target / Escaped-Colon Parsing &
+                   ;;     Executable Link Toolchain-Fault Reset:
+                   (let* ((dep-dir  (path-expand "dep:colon-dir" root))
+                          (hdr-file (path-expand "inc:hdr.h" dep-dir))
+                          (dep-file (path-expand "s0.d" dep-dir))
+                          (lnk-store (open-cas-store (path-expand "cas-link-fault-reset" root)))
+                          (obj-file (path-expand "dummy.o" root))
+                          (bin-file (path-expand "dummy.bin" root)))
+                     (create-directory* dep-dir)
+                     (write-file-string hdr-file "#define X 1\n")
+                     (write-file-string dep-file
+                       (string-append dep-dir "/s0.o: inc\\:hdr.h \\\n  "
+                                      (path-normalize hdr-file) "\n"))
+                     (let (parsed (cas-parse-cc-depfile dep-file "" base-dir: dep-dir))
+                       (check (list? parsed) => #t)
+                       (check parsed => (list (path-normalize hdr-file))))
+                     ;; Verify `cas-link-executable-cached!` resets consecutive toolchain faults
+                     (write-file-string obj-file "obj-bytes")
+                     (let* ((tc (cas-current-toolchain))
+                            (abi (CasToolchain-abi-key tc)))
+                       (check (cas-record-toolchain-fault! lnk-store abi) => #f)
+                       (check (cas-link-executable-cached!
+                               lnk-store "cc" [obj-file] '() bin-file
+                               (lambda () (write-file-string bin-file "linked-bin")))
+                              => 'built)
+                       ;; One fault after successful link must NOT trigger epoch 2 quarantine
+                       (check (cas-record-toolchain-fault! lnk-store abi) => #f)
+                       (check (cas-toolchain-epoch (cas-store-root lnk-store) abi) => 1))))))))))

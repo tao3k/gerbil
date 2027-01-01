@@ -292,15 +292,18 @@
                                     (when (fx> (u8vector-length bv) 0)
                                       (write-u8vector bv orig-out)
                                       (force-output orig-out))
-                                    (if (and res (test-result-ok? res))
-                                      (when pre-key
-                                        (let (post-key
-                                              (with-catch (lambda (_) #f)
-                                                (lambda ()
-                                                  (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context cas-ctx)
-                                                                       file filter features verbosity global?))))
-                                          (cas-gxtest-publish-pass! cas-ctx pre-key post-key file bv lease)))
-                                      (set! all-ok? #f))))))))
+                                      (if (and res (test-result-ok? res))
+                                        (when pre-key
+                                          (let (post-key
+                                                (with-catch (lambda (_) #f)
+                                                  (lambda ()
+                                                    (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context cas-ctx)
+                                                                         file filter features verbosity global?))))
+                                            (cas-gxtest-publish-pass! cas-ctx pre-key post-key file bv lease)))
+                                        (set! all-ok? #f))
+                                      ;; Uncached test execution may mutate shared fixtures, compiled modules,
+                                      ;; or external libraries; refresh memo tables before the next file.
+                                      (set! cas-ctx (cas-gxtest-fresh-memo-context cas-ctx))))))))
                         (if all-ok? 0 42)))))))
           (gxtest-maybe-emit-receipt!)
           rc)))))

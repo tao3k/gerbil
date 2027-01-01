@@ -43,6 +43,9 @@
   CasStore CasStore?
   CasStore-root
   cas-store-observe-clock!
+  cas-store-clock-skewed?
+  cas-store-mark-clock-skewed!
+  cas-store-stat-sig-trustable?
   cas-mode
   cas-refresh-mode?
   cas-disabled-by-env?
@@ -1349,28 +1352,51 @@ END-C
 ;; (`now < cur-hwm - 1.0`), clears all shard stat-sig & manifest caches and
 ;; latches `clock-skewed? = #t` so every subsequent blob read performs full
 ;; SHA-256 verification and every manifest lookup reloads from disk.
+(def (cas-store-clear-shard-caches! (store : CasStore))
+  => :void
+  (let lp ((i 0 :- :fixnum))
+    (when (fx< i +cas-shards+)
+      (using (sh (vector-ref store.shards i) :- CasShard)
+        (with-deferred-mutex sh.mx
+          (hash-clear! sh.blob-sigs)
+          (hash-clear! sh.man-cache)))
+      (lp (fx1+ i))))
+  (void))
+
+(def (cas-store-clock-skewed? (store : CasStore))
+  => :boolean
+  (:- (and (unbox store.clock-skewed?) #t) :boolean))
+
+(def (cas-store-mark-clock-skewed! (store : CasStore))
+  => :void
+  (let (newly-skewed?
+        (with-deferred-mutex store.clock-mx
+          (if (unbox store.clock-skewed?)
+            #f
+            (begin
+              (set-box! store.clock-skewed? #t)
+              #t))))
+    (when newly-skewed?
+      (cas-store-clear-shard-caches! store)))
+  (void))
+
 (def (cas-store-observe-clock! (store : CasStore)
                                (now   : :flonum := (time->seconds (current-time))))
   => :boolean
-  (let (jumped?
+  (let (newly-skewed?
         (with-deferred-mutex store.clock-mx
-          (let (hwm (: (unbox store.clock-hwm) :flonum))
+          (let ((hwm (: (unbox store.clock-hwm) :flonum))
+                (already? (unbox store.clock-skewed?)))
             (cond
              ((< now (- hwm 1.0))
               (set-box! store.clock-skewed? #t)
-              #t)
+              (not already?))
              (else
               (when (> now hwm)
                 (set-box! store.clock-hwm now))
               #f)))))
-    (when jumped?
-      (let lp ((i 0 :- :fixnum))
-        (when (fx< i +cas-shards+)
-          (using (sh (vector-ref store.shards i) :- CasShard)
-            (with-deferred-mutex sh.mx
-              (hash-clear! sh.blob-sigs)
-              (hash-clear! sh.man-cache)))
-          (lp (fx1+ i)))))
+    (when newly-skewed?
+      (cas-store-clear-shard-caches! store))
     (not (unbox store.clock-skewed?))))
 
 (def (cas-store-stat-sig-trustable? (store : CasStore) (sig : :u8vector))

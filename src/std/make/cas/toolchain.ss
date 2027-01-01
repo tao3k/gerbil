@@ -1051,6 +1051,7 @@ END-C
 (def +pch-valid-mx+        (make-mutex 'cas-pch-valid))
 (def +pch-valid-cache+     (make-hash-table))
 (def +cached-toolchain-sig+ #f)
+(def +cached-toolchain-stamps+ #f)
 (def +cached-toolchain+ #f)
 
 (def (cas-reset-toolchain-cache!)
@@ -1058,6 +1059,7 @@ END-C
   (with-lock +cached-toolchain-mx+
     (lambda ()
       (set! +cached-toolchain-sig+ #f)
+      (set! +cached-toolchain-stamps+ #f)
       (set! +cached-toolchain+ #f)))
   (with-lock +pch-valid-mx+
     (lambda ()
@@ -1233,13 +1235,22 @@ END-C
                       (cas-env-fingerprint)))
     (:- (with-lock +cached-toolchain-mx+
           (lambda ()
-            (if (and +cached-toolchain+ (equal? env-sig +cached-toolchain-sig+))
+            (if (and +cached-toolchain+
+                     (equal? env-sig +cached-toolchain-sig+)
+                     (equal? +cached-toolchain-stamps+
+                             (toolchain-live-stamps (: +cached-toolchain+ CasToolchain))))
               +cached-toolchain+
-              (let (tc (or (load-cached-toolchain env-sig)
-                           (let (fresh (cas-detect-toolchain))
-                             (save-cached-toolchain! env-sig fresh)
-                             fresh)))
+              (let* ((tc     (or (load-cached-toolchain env-sig)
+                                 (let (fresh (cas-detect-toolchain))
+                                   (save-cached-toolchain! env-sig fresh)
+                                   fresh)))
+                     (stamps (toolchain-live-stamps tc)))
+                (when (and +cached-toolchain+
+                           (not (equal? +cached-toolchain-stamps+ stamps)))
+                  (with-lock +pch-valid-mx+
+                    (lambda () (hash-clear! +pch-valid-cache+))))
                 (set! +cached-toolchain-sig+ env-sig)
+                (set! +cached-toolchain-stamps+ stamps)
                 (set! +cached-toolchain+ tc)
                 tc))))
         CasToolchain)))
@@ -1481,6 +1492,34 @@ END-C
               (lambda () (hash-put! +pch-valid-cache+ key (cons valid? cur-stamp))))
             valid?))))))
 
+(def (run-pch-compiler (cmd : List))
+  => :symbol
+  (:- (with-catch
+       (lambda (_) 'transient)
+       (lambda ()
+         (let (proc (open-process [path: (: (car cmd) :string)
+                                   arguments: (cdr cmd)
+                                   stdin-redirection: #f
+                                   stdout-redirection: #t
+                                   stderr-redirection: #t]))
+           (unwind-protect
+             (begin
+               (with-catch void (lambda () (read-all-as-string proc)))
+               (let (status (process-status proc))
+                 (cond
+                  ((fxzero? status) 'ok)
+                  ;; POSIX wait status: low 7 bits = terminating signal (0 => normal exit),
+                  ;; bits 8..15 = exit code. Only mark PCH unsupported on deterministic
+                  ;; compiler rejection (normal exit 1..125); signals or exec errors (126+)
+                  ;; remain transient so peer agents are never permanently locked out.
+                  ((and (fxzero? (fxand status #x7f))
+                        (let (ec (fxarithmetic-shift-right status 8))
+                          (and (fx> ec 0) (fx< ec 126))))
+                   'unsupported)
+                  (else 'transient))))
+             (with-catch void (lambda () (close-port proc)))))))
+      :symbol))
+
 ;; Build and cache a CAS-managed Two-Stage PCH (`include-pch` for LLVM Clang,
 ;; `include-gch` for GCC 16+) for either `'obj` (`DEFS_OBJ`) or `'dyn` (`DEFS_DYN`),
 ;; reusing Gambit's own installed precompiled headers whenever valid.
@@ -1562,48 +1601,50 @@ END-C
                                      (tag     (string-append "." (number->string (cas-getpid)) "." (number->string seq) ".tmp"))
                                      (tmp-hdr (string-append hdr-path tag))
                                      (tmp-out (string-append target-path tag))
+                                     (tmp-fail (string-append failed-path tag))
                                      (opt-flags (cas-track-opt-flags tc track))
                                      (dbg-flags (if dbg-g? ["-g"] []))
                                      (mode-flags (if (eq? mode 'dyn) tc.flags-dyn tc.flags-obj))
                                      (clean-mode-flags (cas-filter-compile-only-flags mode-flags))
                                      (defs (if (eq? mode 'dyn) tc.defs-dyn tc.defs-obj))
                                      (hdr-done? (not gch?))
-                                     (out-done? #f))
+                                     (out-done? #f)
+                                     (fail-done? #f))
                                 (unwind-protect
                                   (begin
                                     (when gch?
                                       (copy-file src-pch-hdr tmp-hdr)
                                       (rename-file tmp-hdr hdr-path #t)
                                       (set! hdr-done? #t))
-                                    (if (with-catch
-                                         (lambda (_) #f)
-                                         (lambda ()
-                                           (run-process [tc.cc
-                                                         opt-flags ...
-                                                         dbg-flags ...
-                                                         clean-mode-flags ...
-                                                         defs ...
-                                                         (string-append "-I" tc.gambit-incdir)
-                                                         "-x" "c-header"
-                                                         hdr-path
-                                                         "-o" tmp-out]
-                                                        stdin-redirection: #f
-                                                        stdout-redirection: #t
-                                                        stderr-redirection: #t
-                                                        coprocess: read-all-as-string)
-                                           #t))
-                                      (begin
-                                        (rename-file tmp-out target-path #t)
-                                        (set! out-done? #t)
-                                        (pch-args))
-                                      (begin
-                                        (write-file-string failed-path "")
-                                        [])))
+                                    (case (run-pch-compiler
+                                           [tc.cc
+                                            opt-flags ...
+                                            dbg-flags ...
+                                            clean-mode-flags ...
+                                            defs ...
+                                            (string-append "-I" tc.gambit-incdir)
+                                            "-x" "c-header"
+                                            hdr-path
+                                            "-o" tmp-out])
+                                      ((ok)
+                                       (rename-file tmp-out target-path #t)
+                                       (set! out-done? #t)
+                                       (pch-args))
+                                      ((unsupported)
+                                       (write-file-string tmp-fail "unsupported\n")
+                                       (rename-file tmp-fail failed-path #t)
+                                       (set! fail-done? #t)
+                                       [])
+                                      (else
+                                       [])))
                                   (begin
                                     (unless hdr-done?
                                       (when (file-exists? tmp-hdr)
                                         (with-catch void (lambda () (delete-file tmp-hdr)))))
                                     (unless out-done?
                                       (when (file-exists? tmp-out)
-                                        (with-catch void (lambda () (delete-file tmp-out))))))))))))))
+                                        (with-catch void (lambda () (delete-file tmp-out)))))
+                                    (unless fail-done?
+                                      (when (file-exists? tmp-fail)
+                                        (with-catch void (lambda () (delete-file tmp-fail))))))))))))))
                     List))))))))))

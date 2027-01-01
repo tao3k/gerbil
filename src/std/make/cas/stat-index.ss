@@ -143,27 +143,28 @@
                         #t)))))))
     (values tbl disk-hwm ok?)))
 
-(def (record-clock-observation! (idx : StatIndex) (now : :flonum) (seen-hwm : :flonum))
+(def (record-clock-observation! (store : CasStore) (idx : StatIndex) (now : :flonum) (seen-hwm : :flonum))
   => :void
-  (let* ((cur-hwm (: (unbox idx.clock-hwm) :flonum))
-         (eff-hwm (max cur-hwm seen-hwm)))
+  (let* ((cur-hwm  (: (unbox idx.clock-hwm) :flonum))
+         (eff-hwm  (max cur-hwm seen-hwm))
+         (already? (real? (unbox idx.skew-floor))))
     (cond
-     ((< now (- cur-hwm 1.0))
-      ;; In-process backward wall-clock jump: discard all in-memory pre-jump stat
-      ;; tables and dirty deltas so no entry cached prior to the jump can match.
-      (hash-clear! idx.dir-tables)
-      (hash-clear! idx.dirty-dirs)
+     ((or (< now (- cur-hwm 1.0))
+          (< now (- seen-hwm 1.0)))
+      ;; Backward wall-clock jump (in-process or detected from on-disk shard HWM):
+      ;; discard all in-memory stat tables/deltas, latch skew-floor, and propagate
+      ;; skew into `CasStore` so blob/manifest caches and stat index stay coherent.
+      (unless already?
+        (hash-clear! idx.dir-tables)
+        (hash-clear! idx.dirty-dirs)
+        (set-box! idx.skew-floor 0.0))
       (set-box! idx.clock-hwm eff-hwm)
-      (set-box! idx.skew-floor 0.0))
-     ((< now (- seen-hwm 1.0))
-      ;; On-disk shard came from ahead of current wall clock (backward jump happened
-      ;; between runs; exact nadir is unknown). Caller quarantines the suspect shard.
-      (set-box! idx.clock-hwm eff-hwm))
+      (cas-store-mark-clock-skewed! store))
      (else
       (set-box! idx.clock-hwm (max eff-hwm now)))))
   (void))
 
-(def (load-dir-table! (idx : StatIndex) (dir : :string))
+(def (load-dir-table! (store : CasStore) (idx : StatIndex) (dir : :string))
   => HashTable
   (:- (or (hash-get idx.dir-tables dir)
           (let ((sf  (dir-shard-file idx dir))
@@ -175,9 +176,10 @@
                   ;; backward-clock-skewed stat shard so pre-jump digests can never
                   ;; survive an arbitrary-depth NTP/VM clock step.
                   (cas-quarantine-workspace-scope! sf))
-                (record-clock-observation! idx now disk-hwm)
+                (record-clock-observation! store idx now disk-hwm)
                 (let (clean-tbl (if (or (not ok?) backward-jump?) (make-hash-table) tbl))
-                  (hash-put! idx.dir-tables dir clean-tbl)
+                  (unless (real? (unbox idx.skew-floor))
+                    (hash-put! idx.dir-tables dir clean-tbl))
                   clean-tbl)))))
       HashTable))
 
@@ -186,18 +188,24 @@
                      (sig      : :u8vector)
                      (kind     : :symbol))
   (let (now (time->seconds (current-time)))
-    (and (cas-stat-sig-trustable? sig now)
+    (and (cas-store-observe-clock! store now)
+         (cas-stat-sig-trustable? sig now)
          (using (idx (stat-index-for store) :- StatIndex)
            (let ((dir (path-directory abs-path))
                  (key (string-append (symbol->string kind) ":" (path-strip-directory abs-path))))
              (with-deferred-mutex idx.mx
-               (let* ((tbl (load-dir-table! idx dir))
-                      (_   (record-clock-observation! idx now 0.0))
-                      (fl  (unbox idx.skew-floor)))
-                 (if (and (real? fl) (>= (stat-sig-max-sec sig) (- fl 2.0)))
+               (record-clock-observation! store idx now 0.0)
+               (let (fl (unbox idx.skew-floor))
+                 (if (or (cas-store-clock-skewed? store)
+                         (and (real? fl) (>= (stat-sig-max-sec sig) (- fl 2.0))))
                    #f
-                   (let (hit (hash-get tbl key))
-                     (and hit (equal? (car hit) sig) (cdr hit)))))))))))
+                   (let* ((tbl  (load-dir-table! store idx dir))
+                          (fl2  (unbox idx.skew-floor)))
+                     (if (or (cas-store-clock-skewed? store)
+                             (and (real? fl2) (>= (stat-sig-max-sec sig) (- fl2 2.0))))
+                       #f
+                       (let (hit (hash-get tbl key))
+                         (and hit (equal? (car hit) sig) (cdr hit)))))))))))))
 
 (def (stat-cache-put! (store    : CasStore)
                       (abs-path : :string)
@@ -206,21 +214,26 @@
                       val)
   => :void
   (let (now (time->seconds (current-time)))
-    (when (cas-stat-sig-trustable? sig now)
+    (when (and (cas-store-observe-clock! store now)
+               (cas-stat-sig-trustable? sig now))
       (using (idx (stat-index-for store) :- StatIndex)
         (let ((dir (path-directory abs-path))
               (key (string-append (symbol->string kind) ":" (path-strip-directory abs-path))))
           (with-deferred-mutex idx.mx
-            (let ((tbl   (load-dir-table! idx dir))
-                  (dirty (or (hash-get idx.dirty-dirs dir)
-                             (let (dt (make-hash-table))
-                               (hash-put! idx.dirty-dirs dir dt)
-                               dt))))
-              (record-clock-observation! idx now 0.0)
-              (when (let (fl (unbox idx.skew-floor))
-                      (or (not (real? fl)) (< (stat-sig-max-sec sig) (- fl 2.0))))
-                (hash-put! tbl key (cons sig val))
-                (hash-put! dirty key (cons sig val)))))))))
+            (record-clock-observation! store idx now 0.0)
+            (let (fl (unbox idx.skew-floor))
+              (unless (or (cas-store-clock-skewed? store)
+                          (and (real? fl) (>= (stat-sig-max-sec sig) (- fl 2.0))))
+                (let* ((tbl (load-dir-table! store idx dir))
+                       (fl2 (unbox idx.skew-floor)))
+                  (unless (or (cas-store-clock-skewed? store)
+                              (and (real? fl2) (>= (stat-sig-max-sec sig) (- fl2 2.0))))
+                    (let (dirty (or (hash-get idx.dirty-dirs dir)
+                                    (let (dt (make-hash-table))
+                                      (hash-put! idx.dirty-dirs dir dt)
+                                      dt)))
+                      (hash-put! tbl key (cons sig val))
+                      (hash-put! dirty key (cons sig val))))))))))))
   (void))
 
 (def +stat-tmp-seq+ (make-padded-atomic-fxbox 0))
@@ -230,9 +243,12 @@
   => :void
   (using (idx (stat-index-for store) :- StatIndex)
     (let ((to-write '())
-          (cur-hwm  0.0))
+          (cur-hwm  0.0)
+          (skewed?  #f))
       (with-deferred-mutex idx.mx
         (set! cur-hwm (: (unbox idx.clock-hwm) :flonum))
+        (set! skewed? (or (cas-store-clock-skewed? store)
+                          (real? (unbox idx.skew-floor))))
         (hash-for-each
           (lambda (dir dirty-tbl)
             (when (and (hash-table? dirty-tbl) (fx> (hash-length dirty-tbl) 0))
@@ -274,8 +290,9 @@
                               (lambda (kv) (hash-put! merged (car kv) (cdr kv)))
                               delta)
                             (let ((rows '())
-                                  (eff-hwm (if backward-jump?
-                                             flush-now
+                                  ;; Never propagate a poisoned future HWM into unrelated shards.
+                                  (eff-hwm (if (or backward-jump? skewed? (> cur-hwm (+ flush-now 1.0)))
+                                             (if backward-jump? flush-now (max disk-hwm flush-now))
                                              (max cur-hwm disk-hwm flush-now))))
                               (hash-for-each
                                 (lambda (k pr) (set! rows (cons (vector k (car pr) (cdr pr)) rows)))
@@ -479,6 +496,7 @@
                 (let (live (cas-file-stat-sig-memo p))
                   (and live
                        (equal? live exp)
+                       (cas-store-stat-sig-trustable? store live)
                        (cas-stat-sig-trustable? live now)
                        (or (not (real? fl)) (< (stat-sig-max-sec live) (- fl 2.0)))
                        (lp (cdr ws))))))))
@@ -601,7 +619,7 @@
             (let (ch (string-ref s i))
               (cond
                ((and (char=? ch #\\) (fx< (fx1+ i) len)
-                     (memv (string-ref s (fx1+ i)) '(#\space #\# #\\)))
+                     (memv (string-ref s (fx1+ i)) '(#\space #\# #\\ #\:)))
                 (lp (fx+ i 2) (cons (string-ref s (fx1+ i)) cur) acc))
                ((and (char=? ch #\$) (fx< (fx1+ i) len)
                      (char=? (string-ref s (fx1+ i)) #\$))
@@ -614,9 +632,28 @@
                 (lp (fx1+ i) (cons ch cur) acc))))))
         List)))
 
+;; Locate the Make rule target/prereq separator `:` in a joined depfile line,
+;; skipping escaped colons (`\:`) and colons embedded inside directory names
+;; (e.g. `/tmp/foo:bar/s0.o: /inc/a.h`).
+(def (find-depfile-rule-colon (s : :string))
+  => (Maybe :fixnum)
+  (let (len (string-length s))
+    (:- (let lp ((i 0 :- :fixnum))
+          (cond
+           ((fx>= i len) #f)
+           ((and (char=? (string-ref s i) #\\) (fx< (fx1+ i) len))
+            (lp (fx+ i 2)))
+           ((and (char=? (string-ref s i) #\:)
+                 (or (fx= (fx1+ i) len)
+                     (char-whitespace? (string-ref s (fx1+ i)))))
+            i)
+           (else (lp (fx1+ i)))))
+        (Maybe :fixnum))))
+
 (def (cas-parse-cc-depfile (depfile   : :string)
                            (primary-c : :string)
-                           allow-missing-c?: (allow-missing-c? : :boolean := #f))
+                           allow-missing-c?: (allow-missing-c? : :boolean := #f)
+                           base-dir:         (base-dir         :? :string := #f))
   => (Maybe List)
   (:- (and (file-exists? depfile)
            (with-catch
@@ -645,7 +682,7 @@
                                   (else
                                    (write-char ch out)
                                    (lp (fx1+ i)))))))))))
-                     (colon (string-index joined #\:)))
+                     (colon (find-depfile-rule-colon joined)))
                 (and colon
                      (let* ((rhs    (substring joined (fx1+ colon) (string-length joined)))
                             (norm-c (and (not (string-empty? primary-c))
@@ -658,21 +695,28 @@
                        (for-each
                          (lambda (tok)
                            (when (and complete? (string? tok) (not (string-empty? tok)))
-                             (cond
-                              ((file-exists? tok)
-                               (let (np (path-normalize tok))
-                                 (unless (or (and norm-c (string=? np norm-c))
-                                             (hash-get seen np))
-                                   (hash-put! seen np #t)
-                                   (set! hdrs (cons np hdrs)))))
-                              ((and allow-missing-c? (string-suffix? ".c" tok))
-                               ;; Transient `.c` deleted by `gsc` after single-pass compile.
-                               (void))
-                              ((and (not (string-empty? primary-c)) (string=? tok primary-c))
-                               (void))
-                              (else
-                               ;; Header vanished mid-compile: refuse incomplete depfile.
-                               (set! complete? #f)))))
+                             (let (resolved (cond
+                                             ((file-exists? tok) tok)
+                                             ((and base-dir
+                                                   (not (char=? (string-ref tok 0) #\/))
+                                                   (file-exists? (path-expand tok base-dir)))
+                                              (path-expand tok base-dir))
+                                             (else #f)))
+                               (cond
+                                (resolved
+                                 (let (np (path-normalize resolved))
+                                   (unless (or (and norm-c (string=? np norm-c))
+                                               (hash-get seen np))
+                                     (hash-put! seen np #t)
+                                     (set! hdrs (cons np hdrs)))))
+                                ((and allow-missing-c? (string-suffix? ".c" tok))
+                                 ;; Transient `.c` deleted by `gsc` after single-pass compile.
+                                 (void))
+                                ((and (not (string-empty? primary-c)) (string=? tok primary-c))
+                                 (void))
+                                (else
+                                 ;; Header vanished mid-compile: refuse incomplete depfile.
+                                 (set! complete? #f))))))
                          tokens)
                        (and complete?
                             (list-sort string<? hdrs))))))))
