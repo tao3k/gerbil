@@ -105,6 +105,9 @@ feedback_mid() {
 
 die() {
   local exitcode=$?
+  if [ "$exitcode" -eq 0 ]; then
+    exitcode=1
+  fi
   feedback_err "build failed"
   exit $exitcode
 }
@@ -196,20 +199,18 @@ build_gambit() {
   feedback_mid "Building core gambit"
   (cd gambit && rm -rf boot gsc-boot) || die
   gambit_seed_restore || die
-  # Bootstrap Gambit natively with the configured host ABI (including
-  # preserve_none and zero-clone -c-entries when enabled).
-  # In a normal git checkout with tags, `make bootstrap` builds repo-HEAD
-  # `boot/gsc/gsc` via `boot-wip-compiler`, runs `bootclean`, and compiles
-  # `lib`/`gsi`/`gsc` with repo-HEAD `gsc-boot` and the configured host ABI
-  # in one pass. Only a tagless shallow git clone (which falls back to
-  # `dummy-gsc-boot` without building `boot/gsc/gsc`) needs a single follow-up
-  # `bootclean && core` pass to recompile from HEAD `.scm`.
+  # Bootstrap Gambit directly from its checked-in portable C seeds against
+  # current `include/gambit.h` (via `dummy-gsc-boot`), avoiding an ancient
+  # release-tag `boot/` build whose headers can lag `gsc/*.scm` struct layouts.
+  # Pass 1 (`bootstrap`) compiles the committed C seeds into `gsc-boot`;
+  # Pass 2 (`bootclean && core`) recompiles all HEAD `.scm` sources with the
+  # configured host ABI (including preserve_none and zero-clone -c-entries).
   if ! (cd gambit && export GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" &&
     m="make -j ${GERBIL_BUILD_CORES:-1} RC=:" &&
+    $m dummy-gsc-boot &&
     $m bootstrap &&
-    if [ ! -x "boot/gsc/gsc${exe}" ] && [ -e .git ]; then
-      $m bootclean && $m core
-    fi &&
+    $m bootclean &&
+    $m core &&
     make -j1 deselect-gen-for-commit); then
     (cd gambit && make -j1 deselect-gen-for-commit >/dev/null 2>&1) || :
     gambit_seed_record || :
