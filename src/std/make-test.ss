@@ -18,7 +18,7 @@
         ./make)
 (export make-test)
 
-(extern namespace: std/make +gsc-pool-rpc-script+ __parse-gsc-pool-args)
+(extern namespace: std/make +gsc-pool-rpc-script+ __parse-gsc-pool-args __worker-single-proc-gambopt)
 (extern namespace: gxc file-dependency-purity ssi-dependency-purity)
 
 (def (test-build-lock)
@@ -1077,19 +1077,52 @@ END
         (check (vector-ref parsed 2) => "pool_a")
         (check (vector-ref parsed 3) => "pool_a.o1")
         (check (vector-ref parsed 4) => '(track-scheme))
+        (check (vector-ref parsed 8) => #f)
+        ;; 1b. Verify -c target mode parses cleanly and compiles Scheme->C on the persistent worker.
+        (let* ((c-a (path-expand "pool_a.c" directory))
+               (parsed-c (__parse-gsc-pool-args
+                          ["-target" "C" "-c"
+                           "-o" c-a
+                           "-module-ref" "pool_a"
+                           "-linker-name" "pool_a.o1"
+                           scm-a])))
+          (check (vector? parsed-c) => #t)
+          (check (vector-ref parsed-c 1) => c-a)
+          (check (vector-ref parsed-c 8) => #t))
+        ;; 1c. Verify SMP worker single-processor GAMBOPT pinning preserves existing options.
+        (when (gerbil-runtime-smp?)
+          (let (saved-gopt (getenv "GAMBOPT" #f))
+            (try
+             (setenv "GAMBOPT")
+             (check (__worker-single-proc-gambopt) => "p1")
+             (setenv "GAMBOPT" "f8")
+             (check (__worker-single-proc-gambopt) => "f8,p1")
+             (setenv "GAMBOPT" "p8")
+             (check (__worker-single-proc-gambopt) => "p8,p1")
+             (finally
+              (if saved-gopt (setenv "GAMBOPT" saved-gopt) (setenv "GAMBOPT"))))))
         ;; 2. Directly exercise +gsc-pool-rpc-script+ on a real native gsc worker
-        ;; compiling two distinct modules sequentially on the same process.
+        ;; compiling two distinct modules sequentially on the same process (both .o1 and -c).
         (write-file-string scm-a "(define pool-a-val 17)\n")
         (write-file-string scm-b "(define pool-b-val 25)\n")
-        (let (worker (open-process
-                      [path: gsc
-                       arguments: [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
-                                   "-e" +gsc-pool-rpc-script+]
-                       stdin-redirection: #t
-                       stdout-redirection: #t
-                       stderr-redirection: #f]))
+        (let ((c-a (path-expand "pool_a.c" directory))
+              (worker (open-process
+                       [path: gsc
+                        arguments: [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                    "-e" +gsc-pool-rpc-script+]
+                        stdin-redirection: #t
+                        stdout-redirection: #t
+                        stderr-redirection: #f])))
           (try
            (check (read worker) => 'ready)
+           ;; Exercise -c (compile-file-to-target) via 10-slot request vector
+           (write (vector directory scm-a c-a "pool_a" "pool_a.o1" '() "" "" "" #t) worker)
+           (newline worker)
+           (force-output worker)
+           (check (read worker) => 'ok)
+           (check (file-exists? c-a) => #t)
+           (check (string-contains (read-file-string c-a) "#ifdef ___LINKER_INFO") ? number?)
+           ;; Exercise legacy 9-slot .o1 requests sequentially on the same warm worker
            (for-each
              (lambda (spec)
                (with ([scm out stem o1nm] spec)

@@ -697,17 +697,24 @@ TODO:
                               (opts  (vector-ref req 5))
                               (cc    (vector-ref req 6))
                               (ldp   (vector-ref req 7))
-                              (ld    (vector-ref req 8)))
+                              (ld    (vector-ref req 8))
+                              (c-only? (and (> (vector-length req) 9)
+                                            (vector-ref req 9))))
                           (current-directory dir)
                           (parameterize ((##cond-expand-features __base-features)
                                          (current-readtable __base-readtable))
-                            (let ((r (compile-file scm
-                                       options: (cons (list 'module-ref (string->symbol stem))
-                                                      (cons (list 'linker-name o1nm) opts))
-                                       output: out
-                                       cc-options: cc
-                                       ld-options-prelude: ldp
-                                       ld-options: ld)))
+                            (let* ((eff-opts (cons (list 'module-ref (string->symbol stem))
+                                                   (cons (list 'linker-name o1nm) opts)))
+                                   (r (if c-only?
+                                        (compile-file-to-target scm
+                                          options: eff-opts
+                                          output: out)
+                                        (compile-file scm
+                                          options: eff-opts
+                                          output: out
+                                          cc-options: cc
+                                          ld-options-prelude: ldp
+                                          ld-options: ld))))
                               (if r 'ok '(err \"compile-file returned #f\")))))))))
                (write res __proto) (newline __proto) (force-output __proto)
                (lp)))))))")
@@ -733,7 +740,7 @@ TODO:
                               (fx= (u8vector-ref bv 1) 33))))))))))
 
 (def (__parse-gsc-pool-args (args : List))
-  (let ((stem #f) (o1-name #f) (out-path #f) (scm-path #f)
+  (let ((stem #f) (o1-name #f) (out-path #f) (scm-path #f) (c-only? #f)
         (opts '()) (cc '()) (ldp '()) (ld '()) (ok? #t))
     (let lp ((rest args :- List))
       (when (and ok? (pair? rest))
@@ -745,6 +752,9 @@ TODO:
             (lp (cdr rest)))
            ((string-prefix? "-:" a)
             (set! ok? #f))
+           ((string=? a "-c")
+            (set! c-only? #t)
+            (lp (cdr rest)))
            ((and (string=? a "-target") (pair? (cdr rest)))
             (if (equal? (cadr rest) "C")
               (lp (cddr rest))
@@ -794,7 +804,8 @@ TODO:
                  (reverse opts)
                  (string-join (reverse cc) " ")
                  (string-join (reverse ldp) " ")
-                 (string-join (reverse ld) " ")))))
+                 (string-join (reverse ld) " ")
+                 c-only?))))
 
 (def (__current-mir-env)
   => List
@@ -802,6 +813,14 @@ TODO:
     (if (and cas-ops (fx>= (vector-length cas-ops) 13))
       (with-catch (lambda (_) '()) (lambda () ((vector-ref cas-ops 12))))
       '())))
+
+(def (__worker-single-proc-gambopt)
+  => (Maybe :string)
+  (and (gerbil-runtime-smp?)
+       (let (cur (getenv "GAMBOPT" #f))
+         (if (and cur (not (string-empty? cur)))
+           (string-append cur ",p1")
+           "p1"))))
 
 (def (__merge-env-overrides (overrides : List))
   => List
@@ -957,8 +976,10 @@ TODO:
      (idle idle)
      (else
       (let* ((sep (cond-expand (windows ";") (else ":")))
+             (gopt (__worker-single-proc-gambopt))
              (env (__merge-env-overrides
-                   (list (cons "GERBIL_LOADPATH" (string-join paths sep)))))
+                   (cons (cons "GERBIL_LOADPATH" (string-join paths sep))
+                         (if gopt (list (cons "GAMBOPT" gopt)) '()))))
              (proc
               (with-catch (lambda (_) #f)
                 (lambda ()
@@ -1099,7 +1120,8 @@ TODO:
                               (vector-ref parsed 4)
                               (vector-ref parsed 5)
                               (vector-ref parsed 6)
-                              (vector-ref parsed 7)))
+                              (vector-ref parsed 7)
+                              (vector-ref parsed 8)))
                  (reply (with-catch (lambda (_) 'io-error)
                           (lambda ()
                             (write req worker)
@@ -1181,12 +1203,15 @@ TODO:
 (def (compiler-process-command (paths : List)
                                (arguments : List))
   => List
-  (cond-expand
-    (windows
-     [(string-append "GERBIL_LOADPATH=" (string-join paths ";")) (gerbil-gxc) arguments ...])
-    (else
-     ["env" (string-append "GERBIL_LOADPATH=" (string-join paths ":"))
-      (gerbil-gxc) arguments ...])))
+  (let (gopt (__worker-single-proc-gambopt))
+    (cond-expand
+      (windows
+       [(string-append "GERBIL_LOADPATH=" (string-join paths ";")) (gerbil-gxc) arguments ...])
+      (else
+       ["env"
+        (string-append "GERBIL_LOADPATH=" (string-join paths ":"))
+        (if gopt [(string-append "GAMBOPT=" gopt)] []) ...
+        (gerbil-gxc) arguments ...]))))
 
 ;; Start a worker with its output in the log. The second value is a procedure to call
 ;; when the process has ended, for the rest of the log.

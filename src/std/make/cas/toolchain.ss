@@ -55,6 +55,7 @@
   cas-resolve-libmir-path
   cas-toolchain-mir-env
   cas-prebuilt-gambit-pch-valid?
+  cas-toolchain-prebuilt-pch-valid?
   cas-detect-toolchain
   cas-current-toolchain
   cas-reset-toolchain-cache!
@@ -992,6 +993,8 @@ END-C
 
 (def +cached-toolchain-mx+ (make-mutex 'cas-toolchain))
 (def +pch-build-mx+        (make-mutex 'cas-pch-build))
+(def +pch-valid-mx+        (make-mutex 'cas-pch-valid))
+(def +pch-valid-cache+     (make-hash-table))
 (def +cached-toolchain-sig+ #f)
 (def +cached-toolchain+ #f)
 
@@ -1001,6 +1004,9 @@ END-C
     (lambda ()
       (set! +cached-toolchain-sig+ #f)
       (set! +cached-toolchain+ #f)))
+  (with-lock +pch-valid-mx+
+    (lambda ()
+      (hash-clear! +pch-valid-cache+)))
   (void))
 
 (def (toolchain-cache-dir)
@@ -1377,6 +1383,37 @@ END-C
                 (and stamp-ok (>= t-mt h-mt))))))
       :boolean))
 
+;; Session-memoized prebuilt Gambit PCH check for a resolved `CasToolchain`.
+;; Avoids re-walking `tc.gambit-incdir` on every `.o1` compilation while still
+;; re-validating if the target `.pch`/`.gch` file stamp changes or
+;; `cas-reset-toolchain-cache!` is called.
+(def (cas-toolchain-prebuilt-pch-valid? (tc : CasToolchain) (suffix : :string))
+  => :boolean
+  (let* ((incdir tc.gambit-incdir)
+         (mode   tc.pch-mode)
+         (stamp  (path-expand (string-append "gambit" suffix ".pch.dir") incdir))
+         (hdr    (path-expand (string-append "gambit" suffix "-pch.h") incdir))
+         (target (cond
+                  ((eq? mode 'include-pch)
+                   (path-expand (string-append "gambit" suffix ".h.pch") incdir))
+                  ((eq? mode 'include-gch)
+                   (path-expand (string-append "gambit" suffix "-pch.h.gch") incdir))
+                  (else #f))))
+    (if (not target)
+      #f
+      (let* ((key       (list tc.abi-key mode suffix))
+             (cur-stamp (file-stamp target))
+             (cached    (with-lock +pch-valid-mx+
+                          (lambda () (hash-get +pch-valid-cache+ key)))))
+        (if (and (pair? cached) (equal? (cdr cached) cur-stamp))
+          (: (car cached) :boolean)
+          (let (valid? (cas-prebuilt-gambit-pch-valid?
+                        incdir target stamp
+                        hdr: (if (eq? mode 'include-gch) hdr #f)))
+            (with-lock +pch-valid-mx+
+              (lambda () (hash-put! +pch-valid-cache+ key (cons valid? cur-stamp))))
+            valid?))))))
+
 ;; Build and cache a CAS-managed Two-Stage PCH (`include-pch` for LLVM Clang,
 ;; `include-gch` for GCC 16+) for either `'obj` (`DEFS_OBJ`) or `'dyn` (`DEFS_DYN`),
 ;; reusing Gambit's own installed precompiled headers whenever valid.
@@ -1401,18 +1438,13 @@ END-C
             (and (eq? track 'prod)
                  (not (getenv "CC" #f))
                  (not (getenv "GERBIL_GCC" #f))
-                 (let ((stamp (path-expand (string-append "gambit" suffix ".pch.dir") tc.gambit-incdir)))
-                   (cond
-                    ((eq? tc.pch-mode 'include-pch)
-                     (let (target (path-expand (string-append "gambit" suffix ".h.pch") tc.gambit-incdir))
-                       (and (cas-prebuilt-gambit-pch-valid? tc.gambit-incdir target stamp)
-                            ["-include-pch" target])))
-                    ((eq? tc.pch-mode 'include-gch)
-                     (let ((hdr    (path-expand (string-append "gambit" suffix "-pch.h") tc.gambit-incdir))
-                           (target (path-expand (string-append "gambit" suffix "-pch.h.gch") tc.gambit-incdir)))
-                       (and (cas-prebuilt-gambit-pch-valid? tc.gambit-incdir target stamp hdr: hdr)
-                            ["-include" hdr])))
-                    (else #f))))))
+                 (cas-toolchain-prebuilt-pch-valid? tc suffix)
+                 (cond
+                  ((eq? tc.pch-mode 'include-pch)
+                   ["-include-pch" (path-expand (string-append "gambit" suffix ".h.pch") tc.gambit-incdir)])
+                  ((eq? tc.pch-mode 'include-gch)
+                   ["-include" (path-expand (string-append "gambit" suffix "-pch.h") tc.gambit-incdir)])
+                  (else #f)))))
       (if prebuilt-args
         prebuilt-args
         (let (src-pch-hdr

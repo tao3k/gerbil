@@ -932,21 +932,8 @@
                        (not (getenv "CORCXXFLAGS_GAMBUILD" #f))
                        (not (getenv "LDFLAGS_GAMBUILD" #f))
                        (let* ((dbg-g? (and (member "-g" cc-opts) #t))
-                              (suffix (if dbg-g? "-dyn-g" "-dyn"))
-                              (stamp  (path-expand (string-append "gambit" suffix ".pch.dir") tc.gambit-incdir))
-                              (hdr    (path-expand (string-append "gambit" suffix "-pch.h") tc.gambit-incdir)))
-                         (or (and (eq? tc.pch-mode 'include-pch)
-                                  (cas-prebuilt-gambit-pch-valid?
-                                   tc.gambit-incdir
-                                   (path-expand (string-append "gambit" suffix ".h.pch") tc.gambit-incdir)
-                                   stamp
-                                   hdr: hdr))
-                             (and (eq? tc.pch-mode 'include-gch)
-                                  (cas-prebuilt-gambit-pch-valid?
-                                   tc.gambit-incdir
-                                   (path-expand (string-append "gambit" suffix "-pch.h.gch") tc.gambit-incdir)
-                                   stamp
-                                   hdr: hdr))))))
+                              (suffix (if dbg-g? "-dyn-g" "-dyn")))
+                         (cas-toolchain-prebuilt-pch-valid? tc suffix))))
                  (gsc-fast-dyn?  (and gambit-dyn-pch?
                                       (not ffi?)
                                       (eq? track 'prod)
@@ -970,85 +957,144 @@
             (create-directory* work-dir)
             (:- (unwind-protect
                   (if can-direct?
-                    (let ((tmp-c  (path-expand (string-append stem ".c") work-dir))
-                          (tmp-o1 (path-expand o1-name work-dir)))
-                      (run-process [tc.gsc-path
-                                    (if (gerbil-runtime-smp?) ["-:p1"] []) ...
-                                    rt-opts ...
-                                    "-target" "C"
-                                    "-c" "-o" tmp-c
-                                    "-module-ref" stem
-                                    "-linker-name" o1-name
-                                    gsc-only-opts ...
-                                    scm-path]
-                                   stdin-redirection: #f
-                                   stdout-redirection: #f
-                                   stderr-redirection: #f
-                                   coprocess: void)
-                      (let-values (((objs hdrs meta-ldp meta-ld meta-pc?)
-                                    (cas-compile-sharded-c-files!
-                                     store tc tmp-c work-dir
-                                     mode: 'dyn
-                                     track: track
-                                     ffi?: ffi?
-                                     extra-cc-opts: cc-opts
-                                     srcdir: srcdir
-                                     libdir: libdir
-                                     orig-c-dir: (path-directory (path-expand scm-path))
-                                     lease: lease)))
-                        (if meta-pc?
-                          ;; Embedded `(##meta-info pkg-config ...)` in `.c`: delegate C->o1 link to `gsc`
-                          (let (runner (or fallback-run
-                                           (lambda (prog args)
-                                             (run-process [prog args ...]
-                                                          stdin-redirection: #f
-                                                          stdout-redirection: #f
-                                                          stderr-redirection: #f
-                                                          coprocess: void))))
-                            (runner tc.gsc-path
-                                    [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
-                                     rt-opts ...
-                                     "-o" tmp-o1
-                                     compile-opts ...
-                                     tmp-c]))
-                          (let (lto-cache (cas-thinlto-cache-flags tc (cas-store-root store)
-                                                                   (append meta-ldp ld-prelude meta-ld ld-opts)))
-                            (run-process [tc.cc
-                                          (cas-track-opt-flags tc track) ...
-                                          tc.flags-dyn ...
-                                          tc.defs-dyn ...
-                                          meta-ldp ...
-                                          ld-prelude ...
-                                          lto-cache ...
-                                          "-o" tmp-o1
-                                          objs ...
-                                          meta-ld ...
-                                          ld-opts ...]
-                                         stdin-redirection: #f
-                                         stdout-redirection: #f
-                                         stderr-redirection: #f
-                                         coprocess: void)))
-                        (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
-                              (o1-fmt   (cas-detect-o1-format tmp-o1))
-                              (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
-                                          (and (string? post-dig) (string=? scm-dig post-dig)))))
-                          (when same-in?
-                            (if (not ffi?)
-                              (cas-publish-manifest! store base-k
-                                                     [(cons o1-name tmp-o1)]
-                                                     meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt shards: (length objs)]
-                                                     lease: lease
-                                                     detect-drift?: refresh?)
-                              (when (pair? hdrs)
-                                (publish-two-level-ffi-manifest!
-                                 store base-k 'gerbil-dyn-ffi-o1 hdrs out-ns
-                                 [(cons o1-name tmp-o1)]
-                                 [kind: 'dyn-ffi-o1 stem: stem fmt: o1-fmt shards: (length objs)]
-                                 lease
-                                 detect-drift?: refresh?)))
-                            (cas-reset-toolchain-faults! store tc.abi-key)))
-                        (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
-                        'shard-built))
+                    (let ((tmp-c      (path-expand (string-append stem ".c") work-dir))
+                          (tmp-o1     (path-expand o1-name work-dir))
+                          (orig-c-dir (path-directory (path-expand scm-path)))
+                          (gsc-c-args [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                       rt-opts ...
+                                       "-target" "C"
+                                       "-c" "-o" (path-expand (string-append stem ".c") work-dir)
+                                       "-module-ref" stem
+                                       "-linker-name" o1-name
+                                       gsc-only-opts ...
+                                       scm-path]))
+                      ;; Route Scheme->C through the persistent gsc worker pool when available.
+                      (if fallback-run
+                        (fallback-run tc.gsc-path gsc-c-args)
+                        (run-process [tc.gsc-path gsc-c-args ...]
+                                     stdin-redirection: #f
+                                     stdout-redirection: #f
+                                     stderr-redirection: #f
+                                     coprocess: void))
+                      (let* ((linfo (or (cas-extract-c-linker-info tmp-c) ""))
+                             (shard-count (parse-host-shards-from-linker-info linfo)))
+                        (let-values (((meta-cc meta-ldp meta-ld meta-pc?)
+                                      (cas-extract-c-meta-info linfo tc)))
+                          (let* ((eff-cc-opts (append meta-cc cc-opts))
+                                 (sharded?    (and (fx> shard-count 1)
+                                                   (cas-sharding-allowed? tc 'dyn eff-cc-opts)))
+                                 (single-step? (and (not sharded?) (not meta-pc?))))
+                            (let-values (((hdrs shard-cnt build-tag)
+                                          (if single-step?
+                                            ;; Single-TU unsharded module: compile and link `.c -> .o1`
+                                            ;; in one C compiler invocation without redundant `s0.o`
+                                            ;; slicing, intermediate object I/O, or duplicate shard CAS write.
+                                            (let* ((opt-flags   (cas-track-opt-flags tc track))
+                                                   (pch-flags   (cas-ensure-two-stage-pch!
+                                                                 tc (cas-store-root store) 'dyn
+                                                                 track: track
+                                                                 extra-cc-opts: eff-cc-opts))
+                                                   (reloc-flags (cas-relocation-cc-flags
+                                                                 tc srcdir: srcdir libdir: libdir))
+                                                   (depfile     (and ffi? (path-expand "s0.d" work-dir)))
+                                                   (dep-flags   (if depfile ["-MD" "-MF" depfile] []))
+                                                   (orig-inc    (if (and orig-c-dir (not (string-empty? orig-c-dir)))
+                                                                  [(string-append "-I" orig-c-dir)]
+                                                                  []))
+                                                   (lto-cache   (cas-thinlto-cache-flags
+                                                                 tc (cas-store-root store)
+                                                                 (append meta-ldp ld-prelude meta-ld ld-opts))))
+                                              (run-process [tc.cc
+                                                            opt-flags ...
+                                                            tc.flags-dyn ...
+                                                            tc.defs-dyn ...
+                                                            (string-append "-I" tc.gambit-incdir)
+                                                            orig-inc ...
+                                                            (string-append "-I" work-dir)
+                                                            pch-flags ...
+                                                            reloc-flags ...
+                                                            eff-cc-opts ...
+                                                            dep-flags ...
+                                                            meta-ldp ...
+                                                            ld-prelude ...
+                                                            lto-cache ...
+                                                            "-o" tmp-o1
+                                                            tmp-c
+                                                            meta-ld ...
+                                                            ld-opts ...]
+                                                           stdin-redirection: #f
+                                                           stdout-redirection: #f
+                                                           stderr-redirection: #f
+                                                           coprocess: void)
+                                              (values (and depfile (cas-parse-cc-depfile depfile tmp-c))
+                                                      1
+                                                      'direct-built))
+                                            (let-values (((objs sh-hdrs sh-mldp sh-mld sh-mpc?)
+                                                          (cas-compile-sharded-c-files!
+                                                           store tc tmp-c work-dir
+                                                           mode: 'dyn
+                                                           track: track
+                                                           ffi?: ffi?
+                                                           extra-cc-opts: cc-opts
+                                                           srcdir: srcdir
+                                                           libdir: libdir
+                                                           orig-c-dir: orig-c-dir
+                                                           lease: lease)))
+                                              (if sh-mpc?
+                                                ;; Embedded `(##meta-info pkg-config ...)` in `.c`: delegate C->o1 link to `gsc`
+                                                (let (runner (or fallback-run
+                                                                 (lambda (prog args)
+                                                                   (run-process [prog args ...]
+                                                                                stdin-redirection: #f
+                                                                                stdout-redirection: #f
+                                                                                stderr-redirection: #f
+                                                                                coprocess: void))))
+                                                  (runner tc.gsc-path
+                                                          [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                                           rt-opts ...
+                                                           "-o" tmp-o1
+                                                           compile-opts ...
+                                                           tmp-c]))
+                                                (let (lto-cache (cas-thinlto-cache-flags
+                                                                 tc (cas-store-root store)
+                                                                 (append sh-mldp ld-prelude sh-mld ld-opts)))
+                                                  (run-process [tc.cc
+                                                                (cas-track-opt-flags tc track) ...
+                                                                tc.flags-dyn ...
+                                                                tc.defs-dyn ...
+                                                                sh-mldp ...
+                                                                ld-prelude ...
+                                                                lto-cache ...
+                                                                "-o" tmp-o1
+                                                                objs ...
+                                                                sh-mld ...
+                                                                ld-opts ...]
+                                                               stdin-redirection: #f
+                                                               stdout-redirection: #f
+                                                               stderr-redirection: #f
+                                                               coprocess: void)))
+                                              (values sh-hdrs (length objs) 'shard-built)))))
+                              (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
+                                    (o1-fmt   (cas-detect-o1-format tmp-o1))
+                                    (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                (and (string? post-dig) (string=? scm-dig post-dig)))))
+                                (when same-in?
+                                  (if (not ffi?)
+                                    (cas-publish-manifest! store base-k
+                                                           [(cons o1-name tmp-o1)]
+                                                           meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
+                                                           lease: lease
+                                                           detect-drift?: refresh?)
+                                    (when (pair? hdrs)
+                                      (publish-two-level-ffi-manifest!
+                                       store base-k 'gerbil-dyn-ffi-o1 hdrs out-ns
+                                       [(cons o1-name tmp-o1)]
+                                       [kind: 'dyn-ffi-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
+                                       lease
+                                       detect-drift?: refresh?)))
+                                  (cas-reset-toolchain-faults! store tc.abi-key)))
+                              (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
+                              build-tag)))))
                     ;; Fast single-pass delegation to Gambit's zero-fork direct-exec + prebuilt
                     ;; dyn two-phase PCH (or Direct-MIR #!GMIRB when GAMBIT_DIRECT_MIR is active).
                     ;; Preserves `simple-cc-opts?` (no injected `-ffile-prefix-map`) so neither

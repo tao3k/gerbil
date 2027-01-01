@@ -1614,4 +1614,72 @@
                      (when (file-exists? gerbil-bin)
                        (check (string-contains (run-process [gerbil-bin "test" "-h"]) "gxtest") ? number?)
                        (check (string-contains (run-process [gerbil-bin "pkg" "version"]) "Gerbil") ? number?)
-                       (check (string-contains (run-process [gerbil-bin "prof" "-h"]) "gxprof") ? number?))))))))))
+                       (check (string-contains (run-process [gerbil-bin "prof" "-h"]) "gxprof") ? number?)))
+
+                   ;; 13. Single-step unsharded direct `.c -> .o1` (track: 'fast + FFI -MD -MF),
+                   ;;     pooled `fallback-run` Scheme->C routing, and memoized PCH validation:
+                   (let* ((ddir  (path-expand "direct-single-step" root))
+                          (scm1  (path-expand "direct_mod.scm" ddir))
+                          (o1-1  (path-expand "direct_mod.o1" ddir))
+                          (hdr   (path-expand "direct_ffi.h" ddir))
+                          (scm2  (path-expand "direct_ffi.scm" ddir))
+                          (o1-2  (path-expand "direct_ffi.o1" ddir))
+                          (gxi-bin (path-expand "~~bin/gxi"))
+                          (tc    (cas-current-toolchain))
+                          (c-calls 0)
+                          (spy-run
+                           (lambda (prog args)
+                             (when (member "-c" args)
+                               (set! c-calls (+ c-calls 1)))
+                             (run-process [prog args ...]
+                                          stdin-redirection: #f
+                                          stdout-redirection: #f
+                                          stderr-redirection: #f
+                                          coprocess: void))))
+                     (create-directory* ddir)
+                     ;; 13a. Memoized prebuilt PCH validation matches live check and survives cache reset
+                     (let ((v1 (cas-toolchain-prebuilt-pch-valid? tc "-dyn"))
+                           (v2 (cas-toolchain-prebuilt-pch-valid? tc "-dyn")))
+                       (check v1 => v2)
+                       (cas-reset-toolchain-cache!)
+                       (check (cas-toolchain-prebuilt-pch-valid? (cas-current-toolchain) "-dyn") => v1))
+                     ;; 13b. Unsharded 'fast track routes `-c` through fallback-run, skips redundant shard write
+                     (write-file-string scm1 "(define direct-fast-val 99)\n")
+                     (let* ((s0 (cas-shard-stats))
+                            (r1 (cas-compile-dynamic-o1-cached!
+                                 store scm1 o1-1 "direct_mod" "direct_mod.o1" '() '()
+                                 track: 'fast fallback-run: spy-run))
+                            (s1 (cas-shard-stats))
+                            (r2 (cas-compile-dynamic-o1-cached!
+                                 store scm1 o1-1 "direct_mod" "direct_mod.o1" '() '()
+                                 track: 'fast fallback-run: spy-run)))
+                       (check r1 => 'direct-built)
+                       (check r2 => 'whole-hit)
+                       (check c-calls => 1)
+                       (check (- (pgetq shard-misses: s1) (pgetq shard-misses: s0)) => 0)
+                       (check (file-exists? o1-1) => #t)
+                       (let (out (run-process [gxi-bin "-e" (object->string `(load ,o1-1))
+                                               "-e" "(write direct-fast-val)"]))
+                         (check out => "99")))
+                     ;; 13c. Single-step FFI `.c -> .o1` captures `-MD -MF` header deps and invalidates on edit
+                     (write-file-string hdr "#define DIRECT_FFI_VAL 71\n")
+                     (write-file-string scm2
+                       "(c-declare \"#include \\\"direct_ffi.h\\\"\")\n(define direct-ffi-val (c-lambda () int \"___return(DIRECT_FFI_VAL);\"))\n")
+                     (let* ((r1 (cas-compile-dynamic-o1-cached!
+                                 store scm2 o1-2 "direct_ffi" "direct_ffi.o1" '() '()
+                                 track: 'prod fallback-run: spy-run))
+                            (r2 (cas-compile-dynamic-o1-cached!
+                                 store scm2 o1-2 "direct_ffi" "direct_ffi.o1" '() '()
+                                 track: 'prod fallback-run: spy-run)))
+                       (check r1 => 'direct-built)
+                       (check r2 => 'whole-hit)
+                       (check (run-process [gxi-bin "-e" (object->string `(load ,o1-2))
+                                            "-e" "(write (direct-ffi-val))"]) => "71")
+                       ;; Mutate included C header: two-level FFI manifest must miss and rebuild with new value!
+                       (write-file-string hdr "#define DIRECT_FFI_VAL 88\n")
+                       (let (r3 (cas-compile-dynamic-o1-cached!
+                                 store scm2 o1-2 "direct_ffi" "direct_ffi.o1" '() '()
+                                 track: 'prod fallback-run: spy-run))
+                         (check r3 => 'direct-built)
+                         (check (run-process [gxi-bin "-e" (object->string `(load ,o1-2))
+                                              "-e" "(write (direct-ffi-val))"]) => "88")))))))))))
