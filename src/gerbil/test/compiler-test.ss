@@ -1413,6 +1413,50 @@
             (check (Error-message exn) => "contract violation")
             (check (Error-where exn) => 'test-ctx)
             (check (Error-irritants exn) => [contract: ':fixnum value: 'bad])))))
+    (test-case "hoist @abort branches out of let and begin continuations"
+      (call-with-temporary-directory "abort-hoist"
+        (lambda (out)
+          (def modpath (path-expand "abort-hoist.ss" out))
+          (call-with-output-file modpath
+            (lambda (port)
+              (display "package: test\n" port)
+              (display "(export Box Box-x Box-x-set! Box-y Box-y-set! dead-after-abort guard-begin)\n" port)
+              (display "(defclass Box ((x : :fixnum) (y :? :string)) final: #t)\n" port)
+              (display "(def (dead-after-abort x)\n" port)
+              (display "  (begin (abort! (error \"boom\" x)) (fx+ x 1)))\n" port)
+              (display "(def (guard-begin x)\n" port)
+              (display "  (begin (if (fixnum? x) (void) (abort! (error \"bad\" x))) (fx+ x 1)))\n" port)))
+          (compile-module modpath [output-dir: out optimize: #t keep-scm: #t invoke-gsc: #f])
+          (let* ((source (call-with-input-file (path-expand "test/abort-hoist~0.scm" out) read-all))
+                 (setter (find (lambda (form) (eq? (cadr form) 'test/abort-hoist#Box-y-set!))
+                               (forms 'define source)))
+                 (dead-fn (find (lambda (form) (eq? (cadr form) 'test/abort-hoist#dead-after-abort))
+                                (forms 'define source)))
+                 (guard-fn (find (lambda (form) (eq? (cadr form) 'test/abort-hoist#guard-begin))
+                                 (forms 'define source)))
+                 (let-rhs-has-violation?
+                  (lambda (form)
+                    (ormap
+                      (lambda (lf)
+                        (ormap (lambda (b) (pair? (forms '__raise-contract-violation (cadr b))))
+                               (cadr lf)))
+                      (append (forms 'let form) (forms 'let* form))))))
+            (check (pair? setter) => #t)
+            ;; Contract violations must be hoisted out of let/let* initializers so
+            ;; dead #!void never flows into unchecked struct mutators.
+            (check (let-rhs-has-violation? setter) => #f)
+            (check (length (forms '__raise-contract-violation setter)) => 2)
+            ;; Preserve the (void) frame inside each abort! branch for stack traces.
+            (check (length (filter (lambda (q) (eq? (cadr q) #!void))
+                                   (forms 'quote setter)))
+                   => 2)
+            ;; Dead code after unconditional abort! in a sequence is dropped.
+            (check (forms '##fx+ dead-fn) => [])
+            (check (forms 'fx+ dead-fn) => [])
+            ;; One-sided abort! in a begin prefix is hoisted so the continuation
+            ;; only runs in the surviving branch.
+            (check (pair? (forms 'if guard-fn)) => #t)
+            (check (let-rhs-has-violation? guard-fn) => #f)))))
     (test-case "expander syntax dispatch, mark cancellation, and AST subclass fallback"
       (let* ((m1 (gx#make-expander-mark #f #f 0 #f))
              (m2 (gx#make-expander-mark #f #f 0 #f))
