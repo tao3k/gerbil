@@ -440,6 +440,20 @@
        (else #f))
       (Maybe :string)))
 
+(def (compiled-obj-ext? (entry : :string))
+  => :boolean
+  (let ((dot-o (string-rindex entry #\.))
+        (len   (string-length entry)))
+    (:- (and dot-o
+             (fx> len (fx+ dot-o 2))
+             (char=? (string-ref entry (fx+ dot-o 1)) #\o)
+             (let lp ((i (fx+ dot-o 2) :- :fixnum))
+               (or (fx= i len)
+                   (let (ch (string-ref entry i))
+                     (and (char>=? ch #\0) (char<=? ch #\9)
+                          (lp (fx1+ i)))))))
+        :boolean)))
+
 (def (is-syntax-phase-sibling? (entry : :string) (stem : :string))
   => :boolean
   (let (pfx (string-append stem "~"))
@@ -447,21 +461,24 @@
              (not (string-prefix? (string-append pfx "0.") entry))
              (not (string-prefix? (string-append pfx "0~") entry))
              (or (string-suffix? ".scm" entry)
-                 (string-suffix? ".o1" entry)))
+                 (compiled-obj-ext? entry)))
         :boolean)))
 
 (def (is-any-compiled-sibling? (entry : :string) (stem : :string))
   => :boolean
-  (let (pfx (string-append stem "~"))
+  (let ((pfx     (string-append stem "~"))
+        (dot-pfx (string-append stem ".o")))
     (:- (or (string=? entry (string-append stem ".ssi"))
             (string=? entry (string-append stem ".ssib"))
             (string=? entry (string-append stem ".ssxi"))
             (string=? entry (string-append stem ".ssxi.ss"))
             (string=? entry (string-append stem ".ssxi.ssb"))
             (string=? entry (string-append stem ".scm"))
+            (and (string-prefix? dot-pfx entry)
+                 (compiled-obj-ext? entry))
             (and (string-prefix? pfx entry)
                  (or (string-suffix? ".scm" entry)
-                     (string-suffix? ".o1" entry))))
+                     (compiled-obj-ext? entry))))
         :boolean)))
 
 (def (digest-ssi-siblings (store : CasStore) (ssi-path : :string) (runtime? : :boolean))
@@ -499,7 +516,7 @@
                    ((string-suffix? ".scm" name)
                     (let (d (cas-alpha-canonical-scm-digest full store))
                       (when d (set! acc (cons (cons name d) acc)))))
-                   ((and (string-suffix? ".o1" name)
+                   ((and (compiled-obj-ext? name)
                          (not (hash-key? scm-set (path-strip-extension name))))
                     (let (d (cas-file-sha256-memo full store))
                       (when d (set! acc (cons (cons name d) acc))))))))
@@ -534,12 +551,15 @@
   (:- (let* ((norm (with-catch (lambda (_) path) (lambda () (path-normalize path))))
              (memo (if runtime? ctx.runtime-memo ctx.iface-memo)))
         (cond
-         ;; Installed Gerbil stdlib under `tc.gambit-libdir` is already immutably
-         ;; bound by `tc.abi-key`; any `GERBIL_LOADPATH` override resolves outside
-         ;; `ctx.stdlib-prefix` and receives full recursive Merkle DAG hashing.
+         ;; Only the Gerbil kernel (`gerbil/*.ssi`) under `tc.gambit-libdir` is bound
+         ;; by `tc.abi-key` (`gerbil/core.ssi` + `gerbil/builtin.ssxi`); all `:std/*`
+         ;; and user library modules receive live StatIndex-memoized Merkle hashing so
+         ;; in-place stdlib rebuilds immediately invalidate cached test receipts.
          ((and (string-prefix? ctx.stdlib-prefix norm)
-               (string-suffix? ".ssi" norm))
-          (string-append "stdlib:"
+               (string-suffix? ".ssi" norm)
+               (string-prefix? "gerbil/"
+                               (substring norm (string-length ctx.stdlib-prefix) (string-length norm))))
+          (string-append "kernel:"
                          (substring norm (string-length ctx.stdlib-prefix) (string-length norm))))
          ((member norm stack)
           ;; Cycle breaker: reference path identity cleanly without infinite recursion.

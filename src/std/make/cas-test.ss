@@ -2729,4 +2729,99 @@
                            ;; Still blocked while we hold `st-lock`!
                            (check (unbox done-box) => #f)))
                        (thread-join! t)
-                       (check (unbox done-box) => #t)))))))))
+                       (check (unbox done-box) => #t)))
+
+                   ;; 41. Structural PCH Flag Gate, Module-Deps Search-Path Shadowing,
+                   ;;     and Arbitrary Syntax-Phase Tower (`~3.scm`) Stage-0 Invalidation:
+                   (begin
+                     ;; 41a. Structural PCH classifier fails closed on ABI/codegen/target/reserved flags
+                     (for-each
+                       (lambda (flag)
+                         (check (cas-is-pch-override-flag? flag) => #t))
+                       '("-fexceptions" "-fno-exceptions" "-fwrapv" "-funsigned-char"
+                         "-fsigned-char" "-fshort-enums" "-fgnu89-inline"
+                         "-pthread" "-undef" "-nostdinc" "-isysroot" "-imacros"
+                         "-mcpu=apple-m1" "-march=armv8-a" "-mmacosx-version-min=13.0"
+                         "-Wp,-DFOO" "-D_REENTRANT" "-U_THREAD_SAFE" "-g3" "-ggdb"))
+                     (for-each
+                       (lambda (flag)
+                         (check (cas-is-pch-override-flag? flag) => #f))
+                       '("-g" "-w" "-pipe" "-Wall" "-Wno-unused" "-I/opt/inc" "/opt/inc"
+                         "-isystem" "-F/opt/fw" "-L/opt/lib" "-lfoo" "-Wl,-rpath,/opt/lib"
+                         "-ffile-prefix-map=/a=/b" "-DMY_APP_FLAG=1" "-UMY_APP_FLAG"))
+
+                     ;; 41b. `ModuleDependencies` cache invalidates when a higher-precedence
+                     ;;      search-path directory introduces a shadowing `.ssi` (or local `.ss`).
+                     (let* ((sh-cas  (path-expand "cas-shadow-deps" root))
+                            (sh-src  (path-expand "shadow-src" root))
+                            (sh-lib  (path-expand "shadow-lib" root))
+                            (hi-lib  (path-expand "shadow-hi" root))
+                            (lo-lib  (path-expand "shadow-lo" root))
+                            (a-ss    (path-expand "a.ss" sh-src))
+                            (lo-ssi  (path-expand "ext/dep.ssi" lo-lib))
+                            (hi-ssi  (path-expand "ext/dep.ssi" hi-lib))
+                            (saved-d (getenv "GERBIL_CAS_DIR" #f)))
+                       (for-each create-directory*
+                                 [sh-src sh-lib (path-expand "ext" hi-lib) (path-expand "ext" lo-lib)])
+                       (write-file-string a-ss "(import :ext/dep)\n(export x)\n(def x 1)\n")
+                       (write-file-string lo-ssi "prelude: :gerbil/base\n(%#begin)\n")
+                       (let (old-t (seconds->time (- (time->seconds (current-time)) 5.0)))
+                         (file-last-access-and-modification-times-set! a-ss old-t old-t)
+                         (file-last-access-and-modification-times-set! lo-ssi old-t old-t))
+                       (unwind-protect
+                         (begin
+                           (setenv "GERBIL_CAS_DIR" sh-cas)
+                           (cas-make-module-deps-store!
+                            a-ss sh-src sh-lib "shpkg" [hi-lib lo-lib]
+                            'shpkg/a '(ext/dep) '() #f #f)
+                           (check (vector? (cas-make-module-deps-lookup
+                                            a-ss sh-src sh-lib "shpkg" [hi-lib lo-lib]))
+                                  => #t)
+                           ;; Introduce higher-precedence shadowing `.ssi` in `hi-lib` -> MUST invalidate!
+                           (write-file-string hi-ssi "prelude: :gerbil/base\n(%#begin (%#import :ext/extra))\n")
+                           (check (cas-make-module-deps-lookup
+                                   a-ss sh-src sh-lib "shpkg" [hi-lib lo-lib])
+                                  => #f))
+                         (if saved-d
+                           (setenv "GERBIL_CAS_DIR" saved-d)
+                           (setenv "GERBIL_CAS_DIR"))))
+
+                     ;; 41c. Arbitrary positive syntax-phase tower (`~3.scm`) invalidates Stage-0 CAS!
+                     (let* ((p3-store (open-cas-store (path-expand "cas-phase3" root)))
+                            (p3-src   (path-expand "p3-src" root))
+                            (p3-lib   (path-expand "p3-lib" root))
+                            (dep-dir  (path-expand "p3" p3-lib))
+                            (dep-ssi  (path-expand "dep.ssi" dep-dir))
+                            (dep-p3   (path-expand "dep~3.scm" dep-dir))
+                            (use-ss   (path-expand "use.ss" p3-src))
+                            (use-ssi  (path-expand "p3/use.ssi" p3-lib))
+                            (use-scm  (path-expand "p3/use~0.scm" p3-lib)))
+                       (for-each create-directory* [p3-src dep-dir])
+                       (write-file-string dep-ssi "prelude: :gerbil/base\n(%#begin)\n")
+                       (write-file-string dep-p3 "(define (meta-level-3) 1)\n")
+                       (write-file-string use-ss "(import :p3/dep)\n(export y)\n(def y 1)\n")
+                       (write-file-string use-ssi "prelude: :gerbil/base\n(%#begin)\n")
+                       (write-file-string use-scm "(define y 1)\n")
+                       (let-values (((h0 pre0 _j0)
+                                     (cas-stage0-lookup! p3-store "p3" 'p3/use use-ss p3-src p3-lib
+                                                         '() '(p3/dep) '() '(#t #f ()))))
+                         (check h0 => #f)
+                         (check (string? pre0) => #t)
+                         (check (string? (cas-stage0-commit! p3-store "p3" 'p3/use use-ss p3-src p3-lib
+                                                             '() '(p3/dep) '() '(#t #f ())
+                                                             [use-ssi use-scm] '()
+                                                             expected-pre-key: pre0))
+                                => #t)
+                         ;; Same `dep~3.scm` -> Stage-0 hit
+                         (let-values (((h1 _o1 _j1)
+                                       (cas-stage0-lookup! p3-store "p3" 'p3/use use-ss p3-src p3-lib
+                                                           '() '(p3/dep) '() '(#t #f ()))))
+                           (check h1 => pre0))
+                         ;; Mutate `dep~3.scm` (phase 3 > 2!) -> MUST miss Stage-0 cache!
+                         (write-file-string dep-p3 "(define (meta-level-3) 2)\n")
+                         (let-values (((h2 pre2 _j2)
+                                       (cas-stage0-lookup! p3-store "p3" 'p3/use use-ss p3-src p3-lib
+                                                           '() '(p3/dep) '() '(#t #f ()))))
+                           (check h2 => #f)
+                           (check (string? pre2) => #t)
+                           (check (not (string=? pre0 pre2)) => #t)))))))))))

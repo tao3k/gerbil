@@ -1271,50 +1271,36 @@ END-C
    ((and (eq? family 'gcc) (fx>= major 16)) 'include-gch)
    (else #f)))
 
+;; Structural PCH-compatibility classifier: a `-*` compiler flag is compatible
+;; with a prebuilt Gambit PCH only if it belongs to a PCH-orthogonal option class
+;; (debug `-g`, warnings excluding `-Wp,`/`-Wa,`, include/framework search paths,
+;; linker-only flags, path prefix-maps/depfiles, or user `-D`/`-U` macros outside
+;; the C11 §7.1.3 `_`-prefixed system/Gambit reserved namespace). All other flags
+;; (optimization, target/arch, language standard, ABI/codegen `-f*`/`-m*`,
+;; `-pthread`, `-undef`, `-include`/`-imacros`, `-isysroot`, etc.) fail closed.
 (def (cas-is-pch-override-flag? (flag : :string))
   => :boolean
-  (:- (and (not (string=? flag "-g"))
-           (or (string-prefix? "-O" flag)
-               (string-prefix? "-g" flag)
-               (string-prefix? "-flto" flag)
-               (string-prefix? "-fno-lto" flag)
-               (string-prefix? "-fsanitize" flag)
-               (and (member flag '("-fno-pic" "-fno-PIC" "-fpic" "-fPIE" "-fpie"
-                                   "-x" "-arch" "-target" "-include" "-include-pch"
-                                   "-D" "-U"))
-                    #t)
-               (string-prefix? "-std=" flag)
-               (string-prefix? "--target=" flag)
-               (ormap (lambda (pfx) (string-prefix? pfx flag))
-                      '("-D_GNU_SOURCE" "-U_GNU_SOURCE"
-                        "-D_POSIX_" "-U_POSIX_"
-                        "-D_XOPEN_" "-U_XOPEN_"
-                        "-D_DEFAULT_SOURCE" "-U_DEFAULT_SOURCE"
-                        "-D_BSD_SOURCE" "-U_BSD_SOURCE"
-                        "-D_SVID_SOURCE" "-U_SVID_SOURCE"
-                        "-D_FILE_OFFSET_BITS" "-U_FILE_OFFSET_BITS"
-                        "-D_LARGEFILE" "-U_LARGEFILE"
-                        "-D_DARWIN_C_SOURCE" "-U_DARWIN_C_SOURCE"
-                        "-D_ALL_SOURCE" "-U_ALL_SOURCE"
-                        "-D___SINGLE_HOST" "-U___SINGLE_HOST"
-                        "-D___MULTIPLE_HOSTS" "-U___MULTIPLE_HOSTS"
-                        "-D___USE_LABEL_VALUES" "-U___USE_LABEL_VALUES"
-                        "-D___NOT_USE_LABEL_VALUES" "-U___NOT_USE_LABEL_VALUES"
-                        "-D___TRUST_C_TCO" "-U___TRUST_C_TCO"
-                        "-D___DONT_TRUST_C_TCO" "-U___DONT_TRUST_C_TCO"
-                        "-D___USE_PROPER_TAIL_CALL" "-U___USE_PROPER_TAIL_CALL"
-                        "-D___HOST_PROC_PARAMS_IN_REGS" "-U___HOST_PROC_PARAMS_IN_REGS"
-                        "-D___PASS_HOT_PS" "-U___PASS_HOT_PS"
-                        "-D___CENTRALIZED_TRAMPOLINE" "-U___CENTRALIZED_TRAMPOLINE"
-                        "-D___NB_" "-D___MAX_CHR"
-                        "-D___DYNAMIC_TLS" "-U___DYNAMIC_TLS"
-                        "-D___GC_SCHEDULER" "-U___GC_SCHEDULER"
-                        "-D___GENERATIONAL_GC" "-U___GENERATIONAL_GC"
-                        "-D___SAFE_CALLS" "-U___SAFE_CALLS"
-                        "-D___NOT_SAFE_CALLS" "-U___NOT_SAFE_CALLS"
-                        "-D___DYNAMIC" "-U___DYNAMIC"
-                        "-D___BIND_LATE" "-U___BIND_LATE"
-                        "-D___SHARED" "-U___SHARED"))))
+  (:- (and (string-prefix? "-" flag)
+           (not
+            (or (member flag '("-g" "-w" "-pipe"
+                               "-I" "-isystem" "-iquote" "-idirafter" "-F" "-iframework"
+                               "-L" "-l" "-Xlinker" "-bundle" "-shared" "-dynamiclib"
+                               "-framework" "-weak_framework" "-rpath"
+                               "-MD" "-MMD" "-MF" "-MT" "-MQ"))
+                (and (string-prefix? "-W" flag)
+                     (not (string-prefix? "-Wp," flag))
+                     (not (string-prefix? "-Wa," flag)))
+                (string-prefix? "-I" flag)
+                (string-prefix? "-F" flag)
+                (string-prefix? "-L" flag)
+                (string-prefix? "-l" flag)
+                (string-prefix? "-ffile-prefix-map=" flag)
+                (string-prefix? "-fdebug-prefix-map=" flag)
+                (string-prefix? "-fmacro-prefix-map=" flag)
+                (and (or (string-prefix? "-D" flag)
+                         (string-prefix? "-U" flag))
+                     (fx> (string-length flag) 2)
+                     (not (char=? (string-ref flag 2) #\_))))))
       :boolean))
 
 ;; Select optimization flags for Track-1 ('prod) vs Track-2 ('fast).

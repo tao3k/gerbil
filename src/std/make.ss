@@ -451,6 +451,21 @@ TODO:
         compile-opts ...
         full]))
 
+(def (__bypass-driver-cas-static-hook . _args)
+  #f)
+
+(def (__bypass-driver-cas-exe-link-hook _cc _objs _args _dest link-thunk . _rest)
+  (link-thunk)
+  'forced-built)
+
+(def (with-force-driver-cas-bypass (force? : :boolean) (thunk : :procedure))
+  (if force?
+    (parameterize ((current-compile-dynamic-cas-hook __bypass-driver-cas-dyn-hook)
+                   (current-compile-static-cas-hook __bypass-driver-cas-static-hook)
+                   (current-compile-exe-link-cas-hook __bypass-driver-cas-exe-link-hook))
+      (thunk))
+    (thunk)))
+
 (def (__execute-native-job/cas! job (srcdir :? :string := #f) (libdir :? :string := #f) (run #f) (force? : :boolean := #f))
   (let (cas-ops (and (not force?) (__resolve-make-cas-ops)))
     (match job
@@ -2535,8 +2550,10 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                                 (error "Module source changed since expansion. Restart make in a fresh process." source))
                               (check-discovery-inputs! ctx srcpath inputs))
                             ctx))))
-          (with-make-expander-prelude
-            (lambda () (compile-module srcpath gxc-opts))))))
+          (with-force-driver-cas-bypass (settings-force config)
+            (lambda ()
+              (with-make-expander-prelude
+                (lambda () (compile-module srcpath gxc-opts))))))))
      (else
       (let* ((id      (current-build-module-id))
              (s0-mx   (current-build-stage0-mx))
@@ -2563,17 +2580,13 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                  (jobs (source-build-native-jobs res)))
             (sched! srcpath stem jobs)))
          ((not cas-ops)
-          (let (do-compile!
+          (with-force-driver-cas-bypass (settings-force config)
+            (lambda ()
+              (with-make-expander-prelude
                 (lambda ()
-                  (with-make-expander-prelude
-                    (lambda ()
-                      (if s0-mx
-                        (with-lock s0-mx (lambda () (compile-module srcpath gxc-opts)))
-                        (compile-module srcpath gxc-opts))))))
-            (if (settings-force config)
-              (parameterize ((current-compile-dynamic-cas-hook __bypass-driver-cas-dyn-hook))
-                (do-compile!))
-              (do-compile!))))
+                  (if s0-mx
+                    (with-lock s0-mx (lambda () (compile-module srcpath gxc-opts)))
+                    (compile-module srcpath gxc-opts)))))))
          (else
           (let* ((libdir (path-expand (settings-libdir config)))
                  (srcdir (path-expand (settings-srcdir config)))
@@ -2698,8 +2711,10 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
      (when/list gsc-opts [gsc-options: gsc-opts]) ...])
   (gxc-compile mod gsc-opts config #f)
   (message "... compile exe " mod " -> " binpath)
-  (with-make-expander-prelude
-    (lambda () (gxc#compile-exe srcpath gxc-opts))))
+  (with-force-driver-cas-bypass (settings-force config)
+    (lambda ()
+      (with-make-expander-prelude
+        (lambda () (gxc#compile-exe srcpath gxc-opts))))))
 
 (def (compile/static-linkage (mod : :string)
                              (opts : List)

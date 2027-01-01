@@ -349,16 +349,8 @@
   => List
   (let* ((seen        (make-hash-table))
          (acc         '())
-         (stdlib-pfx  (let (raw (with-catch (lambda (_) tc.gambit-libdir)
-                                  (lambda () (path-normalize tc.gambit-libdir))))
-                        (and (string? raw) (not (string-empty? raw))
-                             (if (string-suffix? "/" raw) raw (string-append raw "/")))))
          (norm-srcdir (with-catch (lambda (_) srcdir) (lambda () (path-normalize srcdir))))
          (norm-libdir (with-catch (lambda (_) libdir) (lambda () (path-normalize libdir))))
-         (skip-stdlib? (and stdlib-pfx
-                            (not (string=? (if (string-suffix? "/" norm-libdir)
-                                             norm-libdir (string-append norm-libdir "/"))
-                                           stdlib-pfx))))
          (pkg-file    (path-expand "gerbil.pkg" norm-srcdir))
          (pfx-slash   (and pkg-prefix (string-append pkg-prefix "/"))))
     (def (add! (p : :string))
@@ -385,22 +377,24 @@
           (when (symbol? id)
             (let (rel (symbol->string id))
               (unless (string-prefix? "gerbil/" rel)
-                ;; 1. In-project source under srcdir (matching package prefix or bare rel)
+                ;; 1. In-project source under srcdir (matching package prefix or bare rel);
+                ;; always watch `src-cand` (even when absent) so adding a local override
+                ;; shadows any lower-precedence library and invalidates cached deps.
                 (let* ((sub-rel (if (and pfx-slash (string-prefix? pfx-slash rel))
                                   (substring rel (string-length pfx-slash) (string-length rel))
                                   rel))
                        (src-cand (path-expand (string-append sub-rel ".ss") norm-srcdir)))
-                  (if (file-exists? src-cand)
-                    (add! src-cand)
-                    ;; 2. External library `.ssi` outside immutable stdlib
+                  (add! src-cand)
+                  (unless (file-exists? src-cand)
+                    ;; 2. Search-path precedence chain: watch absent higher-precedence
+                    ;; candidates up through the winning `.ssi` (including installed `:std/*`,
+                    ;; which can be rebuilt in-place without changing `gerbil/core.ssi`).
                     (let lp ((rs (cons norm-libdir search-paths)))
                       (when (pair? rs)
                         (let* ((r (: (car rs) :string))
                                (ssi (path-expand (string-append rel ".ssi") r)))
-                          (if (file-exists? ssi)
-                            (let (nssi (with-catch (lambda (_) ssi) (lambda () (path-normalize ssi))))
-                              (unless (and skip-stdlib? (string-prefix? (: stdlib-pfx :string) nssi))
-                                (add! nssi)))
+                          (add! ssi)
+                          (unless (file-exists? ssi)
                             (lp (cdr rs))))))))))))
         imports))
     (list-sort string<? acc)))

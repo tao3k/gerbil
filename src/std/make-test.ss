@@ -1653,23 +1653,39 @@ END
          (cut write [package: (make-symbol prefix) prelude: ':gerbil/base] <>))
        (write-file-string (path-expand "m.ss" srcdir)
          "(export answer)\n(def answer 77)\n")
-       ;; Warm CAS on initial build
+       (write-file-string (path-expand "app.ss" srcdir)
+         (string-append "(import :" prefix "/m)\n(export main)\n(def (main . _) (displayln answer))\n"))
+       ;; Warm CAS on initial module + executable build
        (with-output-to-string
          (lambda ()
-           (make '("m") srcdir: srcdir libdir: libdir bindir: bindir processes: #f)))
+           (make '("m" (exe: "app")) srcdir: srcdir libdir: libdir bindir: bindir processes: #f)))
        (check (compiled-answer libdir (make-symbol ":" prefix "/m")) => 77)
-       ;; Snapshot shard/whole-hit stats before forced rebuild
-       (let* ((cas-stats-fn (eval 'std/make/cas/sharding#cas-shard-stats))
-              (s0-stats-fn  (eval 'std/make/cas/projection#cas-projection-stats))
-              (before-wh    (cadr (memq whole-hits: (cas-stats-fn))))
-              (before-s0    (cadr (memq stage0-hits: (s0-stats-fn)))))
-         ;; Forced rebuild MUST bypass Stage-0 AND native .o1 CAS (zero new hits!)
+       (check (file-exists? (path-expand "app" bindir)) => #t)
+       ;; Snapshot store, native, and Stage-0 hit stats before forced rebuilds
+       (let* ((cas-stats-fn   (eval 'std/make/cas/sharding#cas-shard-stats))
+              (s0-stats-fn    (eval 'std/make/cas/projection#cas-projection-stats))
+              (open-store-fn  (eval 'std/make/cas/store#open-cas-store))
+              (store-stats-fn (eval 'std/make/cas/store#cas-stats))
+              (st             (open-store-fn casdir))
+              (before-wh      (cadr (memq whole-hits: (cas-stats-fn))))
+              (before-s0      (cadr (memq stage0-hits: (s0-stats-fn))))
+              (before-hits    (cadr (memq hits: (store-stats-fn st)))))
+         ;; Forced rebuilds MUST bypass discovery, Stage-0, dynamic .o1, static .o, and exe-link CAS!
          (with-output-to-string
            (lambda ()
              (make '("m") srcdir: srcdir libdir: libdir bindir: bindir processes: #f force: #t)))
+         (with-output-to-string
+           (lambda ()
+             (make '("m") srcdir: srcdir libdir: libdir bindir: bindir
+                   processes: #f dependency-processes: 'module force: #t)))
+         (with-output-to-string
+           (lambda ()
+             (make '((exe: "app")) srcdir: srcdir libdir: libdir bindir: bindir processes: #f force: #t)))
          (check (cadr (memq whole-hits: (cas-stats-fn))) => before-wh)
          (check (cadr (memq stage0-hits: (s0-stats-fn))) => before-s0)
-         (check (compiled-answer libdir (make-symbol ":" prefix "/m")) => 77))
+         (check (cadr (memq hits: (store-stats-fn st))) => before-hits)
+         (check (compiled-answer libdir (make-symbol ":" prefix "/m")) => 77)
+         (check (file-exists? (path-expand "app" bindir)) => #t))
        (finally
         (if saved-dir (setenv "GERBIL_CAS_DIR" saved-dir) (setenv "GERBIL_CAS_DIR"))
         (if saved-cas (setenv "GERBIL_CAS" saved-cas) (setenv "GERBIL_CAS"))

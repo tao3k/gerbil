@@ -952,4 +952,56 @@
               (let-values (((status _out) (run-cli directory '("--isolate" "a-test.ss" "b-test.ss") env: test-env)))
                 (check status => 0)
                 (check (file-exists? marker-f) => #t)
-                (check (read-file-string marker-f) => "v2"))))))))))
+                (check (read-file-string marker-f) => "v2"))))))
+
+      (test-case "gxtest CAS invalidates on foreign .o1/.o2 siblings and live stdlib module edits"
+        (call-with-temporary-directory "gxtest-cas-foreign-stdlib-"
+          (lambda (directory)
+            (def cas-dir  (path-expand "cas" directory))
+            (def fake-lib (path-expand "lib" directory))
+            (def std-dir  (path-expand "std" fake-lib))
+            (def mod-ssi  (path-expand "patch.ssi" std-dir))
+            (def mod-o1   (path-expand "patch.o1" std-dir))
+            (def mod-o2   (path-expand "patch~0.o2" std-dir))
+            (def tf       (path-expand "foreign-test.ss" directory))
+            (def saved-lp (load-path))
+            (for-each create-directory* [cas-dir std-dir])
+            (write-fixture directory "gerbil.pkg" '(package: foreign-cas))
+            (call-with-output-file mod-ssi
+              (lambda (p) (display "prelude: :gerbil/base\n(%#begin)\n" p)))
+            (call-with-output-file mod-o1 (lambda (p) (display "foreign-o1-v1" p)))
+            (call-with-output-file mod-o2 (lambda (p) (display "shadow-o2-v1" p)))
+            (write-fixture directory "foreign-test.ss"
+              '((import :std/test :std/patch)
+                (export foreign-test)
+                (def foreign-test (test-suite "f" (test-case "ok" (check #t => #t))))))
+            (unwind-protect
+              (begin
+                (set-load-path! (cons fake-lib saved-lp))
+                (let* ((store (open-cas-store cas-dir))
+                       (base  (make-gxtest-cas-context store))
+                       ;; Construct a context whose `stdlib-prefix` points at `fake-lib/` to prove
+                       ;; `:std/*` modules inside `stdlib-prefix` are live-hashed (never skipped).
+                       (make-ctx
+                        (lambda ()
+                          (using (b base :- GxtestCasContext)
+                            (GxtestCasContext
+                             b.store b.tc b.tc-epoch
+                             (string-append (path-normalize fake-lib) "/")
+                             (cons (path-normalize fake-lib) b.search-dirs)
+                             b.ext-lib-digs b.extra-in-digs
+                             (make-mutex 'cas-gxtest-test)
+                             (make-hash-table) (make-hash-table) (make-hash-table)))))
+                       (k1 (cas-gxtest-pass-key (make-ctx) tf)))
+                  (check (string? k1) => #t)
+                  ;; Mutating foreign `patch.o1` (without `~`) MUST change pass key!
+                  (call-with-output-file mod-o1 (lambda (p) (display "foreign-o1-v2" p)))
+                  (let (k2 (cas-gxtest-pass-key (make-ctx) tf))
+                    (check (string? k2) => #t)
+                    (check (not (string=? k1 k2)) => #t)
+                    ;; Mutating `patch~0.o2` shadow MUST also change pass key!
+                    (call-with-output-file mod-o2 (lambda (p) (display "shadow-o2-v2" p)))
+                    (let (k3 (cas-gxtest-pass-key (make-ctx) tf))
+                      (check (string? k3) => #t)
+                      (check (not (string=? k2 k3)) => #t)))))
+              (set-load-path! saved-lp)))))))))

@@ -17,6 +17,8 @@
   cas-file-stat-sig
   cas-file-mtime-ns
   cas-stat-sig-trustable?
+  cas-stat-cache-get
+  cas-stat-cache-put!
   call-with-cas-stat-memo
   cas-file-sha256-memo
   cas-record-file-sha256!
@@ -309,6 +311,21 @@
                                   (when (file-exists? tmp)
                                     (with-catch void (lambda () (delete-file tmp)))))))))))))))))
         to-write)))
+  (void))
+
+(def (cas-stat-cache-get (store : CasStore) (path : :string) (kind : :symbol))
+  (if (not (file-exists? path))
+    #f
+    (let* ((np  (path-normalize (path-expand path)))
+           (sig (cas-file-stat-sig-memo np)))
+      (and sig (stat-cache-get store np sig kind)))))
+
+(def (cas-stat-cache-put! (store : CasStore) (path : :string) (kind : :symbol) val)
+  => :void
+  (when (file-exists? path)
+    (let* ((np  (path-normalize (path-expand path)))
+           (sig (cas-file-stat-sig-memo np)))
+      (when sig (stat-cache-put! store np sig kind val))))
   (void))
 
 (def (cas-file-sha256-memo (path  : :string)
