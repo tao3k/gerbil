@@ -672,7 +672,9 @@ TODO:
 ;;; all native `.scm -> .o1` compilations in a build, for both Clang-PCH & Direct-MIR).
 
 (def +gsc-pool-rpc-script+
-  "(let ((__proto (current-output-port)))
+  "(let ((__proto (current-output-port))
+         (__base-features (##cond-expand-features))
+         (__base-readtable (current-readtable)))
      (parameterize ((current-output-port (current-error-port)))
        (write 'ready __proto) (newline __proto) (force-output __proto)
        (let lp ()
@@ -694,14 +696,16 @@ TODO:
                               (ldp   (vector-ref req 7))
                               (ld    (vector-ref req 8)))
                           (current-directory dir)
-                          (let ((r (compile-file scm
-                                     options: (cons (list 'module-ref (string->symbol stem))
-                                                    (cons (list 'linker-name o1nm) opts))
-                                     output: out
-                                     cc-options: cc
-                                     ld-options-prelude: ldp
-                                     ld-options: ld)))
-                            (if r 'ok '(err \"compile-file returned #f\"))))))))
+                          (parameterize ((##cond-expand-features __base-features)
+                                         (current-readtable __base-readtable))
+                            (let ((r (compile-file scm
+                                       options: (cons (list 'module-ref (string->symbol stem))
+                                                      (cons (list 'linker-name o1nm) opts))
+                                       output: out
+                                       cc-options: cc
+                                       ld-options-prelude: ldp
+                                       ld-options: ld)))
+                              (if r 'ok '(err \"compile-file returned #f\")))))))))
                (write res __proto) (newline __proto) (force-output __proto)
                (lp)))))))")
 

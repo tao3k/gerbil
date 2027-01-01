@@ -1200,12 +1200,23 @@ END-C
                (string-prefix? "-fno-lto" flag)
                (string-prefix? "-fsanitize" flag)
                (and (member flag '("-fno-pic" "-fno-PIC" "-fpic" "-fPIE" "-fpie"
-                                   "-x" "-arch" "-target" "-include" "-include-pch"))
+                                   "-x" "-arch" "-target" "-include" "-include-pch"
+                                   "-D" "-U"))
                     #t)
                (string-prefix? "-std=" flag)
                (string-prefix? "--target=" flag)
                (ormap (lambda (pfx) (string-prefix? pfx flag))
-                      '("-D___SINGLE_HOST" "-U___SINGLE_HOST"
+                      '("-D_GNU_SOURCE" "-U_GNU_SOURCE"
+                        "-D_POSIX_" "-U_POSIX_"
+                        "-D_XOPEN_" "-U_XOPEN_"
+                        "-D_DEFAULT_SOURCE" "-U_DEFAULT_SOURCE"
+                        "-D_BSD_SOURCE" "-U_BSD_SOURCE"
+                        "-D_SVID_SOURCE" "-U_SVID_SOURCE"
+                        "-D_FILE_OFFSET_BITS" "-U_FILE_OFFSET_BITS"
+                        "-D_LARGEFILE" "-U_LARGEFILE"
+                        "-D_DARWIN_C_SOURCE" "-U_DARWIN_C_SOURCE"
+                        "-D_ALL_SOURCE" "-U_ALL_SOURCE"
+                        "-D___SINGLE_HOST" "-U___SINGLE_HOST"
                         "-D___MULTIPLE_HOSTS" "-U___MULTIPLE_HOSTS"
                         "-D___USE_LABEL_VALUES" "-U___USE_LABEL_VALUES"
                         "-D___NOT_USE_LABEL_VALUES" "-U___NOT_USE_LABEL_VALUES"

@@ -69,13 +69,13 @@
     "os/fcntl"
     "os/flock"
     "os/shared-memory"
-    (gxc: "os/pipe" "-cc-options" "-D _GNU_SOURCE")
+    (gxc: "os/pipe" "-cc-options" "-D_GNU_SOURCE")
     ,@(cond-expand
         (linux '("os/inotify"))
         (else '()))
     "os/time"
     "os/sockaddr"
-    (gxc: "os/socket" "-cc-options" "-D _GNU_SOURCE")
+    (gxc: "os/socket" "-cc-options" "-D_GNU_SOURCE")
     "os/sockopt"
     "os/hostname"
     (gxc: "os/memory-native" (extra-inputs: ("os/memory-native.h")))
@@ -172,7 +172,7 @@
     "time/serde"
     "time/precise"
     "time/calendar"
-    (gxc: "time/date" "-cc-options" "-D _GNU_SOURCE")
+    (gxc: "time/date" "-cc-options" "-D_GNU_SOURCE")
     "time/duration"
 
     "sync/atom"
