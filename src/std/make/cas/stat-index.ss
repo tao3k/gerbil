@@ -17,6 +17,7 @@
   cas-file-stat-sig
   cas-file-mtime-ns
   cas-stat-sig-trustable?
+  call-with-cas-stat-memo
   cas-file-sha256-memo
   cas-record-file-sha256!
   cas-semantic-interface-digest
@@ -65,6 +66,27 @@
   => (Maybe :u8vector)
   (let (bv (make-u8vector 56 0))
     (and (= (ffi-cas-stat-sig path bv) 0) bv)))
+
+;; Thread-local per-pass stat signature memo table for batch discovery passes.
+(def current-cas-stat-memo (make-parameter #f))
+
+(def (call-with-cas-stat-memo (thunk : :procedure))
+  (if (current-cas-stat-memo)
+    (thunk)
+    (parameterize ((current-cas-stat-memo (make-hash-table)))
+      (thunk))))
+
+(def (cas-file-stat-sig-memo (path : :string))
+  => (Maybe :u8vector)
+  (let (memo (current-cas-stat-memo))
+    (if memo
+      (let (hit (hash-ref memo path #!void))
+        (if (not (void? hit))
+          hit
+          (let (sig (cas-file-stat-sig path))
+            (hash-put! memo path sig)
+            sig)))
+      (cas-file-stat-sig path))))
 
 (def (cas-file-mtime-ns (path : :string))
   => (Maybe :integer)
@@ -435,8 +457,8 @@
                    (exp   (cdr entry)))
               (if (not exp)
                 ;; Watched file was absent at discovery time (e.g. gerbil.pkg).
-                (and (not (file-exists? p)) (lp (cdr ws)))
-                (let (live (cas-file-stat-sig p))
+                (and (not (cas-file-stat-sig-memo p)) (lp (cdr ws)))
+                (let (live (cas-file-stat-sig-memo p))
                   (and live
                        (equal? live exp)
                        (cas-stat-sig-trustable? live now)
@@ -480,11 +502,11 @@
                 (if (null? ps)
                   (reverse acc)
                   (let* ((wp   (: (car ps) :string))
-                         (wsig (and (file-exists? wp) (cas-file-stat-sig wp))))
+                         (wsig (cas-file-stat-sig-memo wp)))
                     (cond
-                     ((not (file-exists? wp))
+                     ((not wsig)
                       (lp (cdr ps) (cons (cons wp #f) acc)))
-                     ((and wsig (cas-stat-sig-trustable? wsig now))
+                     ((cas-stat-sig-trustable? wsig now)
                       (lp (cdr ps) (cons (cons wp wsig) acc)))
                      (else #f))))))
           (when stamps

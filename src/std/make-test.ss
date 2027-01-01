@@ -10,7 +10,8 @@
           add-compile-job! execute-pending-compile-jobs!)
         (only-in :gerbil/compiler/driver
           ModuleDependencies-id ModuleDependencies-imports ModuleDependencies-files
-          module-build-dependencies try-fast-module-build-dependencies
+          module-build-dependencies syntactic-module-build-dependencies
+          call-with-syntactic-dependency-session
           module-dependencies->datum datum->module-dependencies
           dependency-graph-modules)
         ./build-script
@@ -18,7 +19,7 @@
 (export make-test)
 
 (extern namespace: std/make +gsc-pool-rpc-script+ __parse-gsc-pool-args)
-(extern namespace: gxc fast-file-purity-info fast-ssi-purity-info)
+(extern namespace: gxc file-dependency-purity ssi-dependency-purity)
 
 (def (test-build-lock)
   (call-with-temporary-directory "gerbil-make-lock-"
@@ -984,7 +985,7 @@ END
          "  (def (helper x) (fx+ x 1)))\n"
          "(defsyntax (pool-add-one stx)\n"
          "  (syntax-case stx ()\n"
-         "    ((_ n) (datum->syntax stx (helper (stx-e #'n))))))\n"
+         "    ((_ n) (datum->syntax (stx-car stx) (helper (stx-e #'n))))))\n"
          "(def (pool-runtime x) (fx+ x 1))\n"))
       (write-file-string (path-expand "user-mod.ss" srcdir)
         (string-append
@@ -999,6 +1000,7 @@ END
          "(export ffi-a-id)\n"
          "(extern ffi-a-id)\n"
          "(begin-foreign\n"
+         "  (namespace (\"" prefix "/ffi-a#\" ffi-a-id))\n"
          "  (cond-expand\n"
          "    (provide-pool-shared-c-int)\n"
          "    (else (define-cond-expand-feature provide-pool-shared-c-int)\n"
@@ -1009,6 +1011,7 @@ END
          "(export ffi-b-id)\n"
          "(extern ffi-b-id)\n"
          "(begin-foreign\n"
+         "  (namespace (\"" prefix "/ffi-b#\" ffi-b-id))\n"
          "  (cond-expand\n"
          "    (provide-pool-shared-c-int)\n"
          "    (else (define-cond-expand-feature provide-pool-shared-c-int)\n"
@@ -1031,7 +1034,9 @@ END
                   [path: (path-expand "~~bin/gxi")
                    stderr-redirection: #t
                    environment: (cons (string-append "GERBIL_LOADPATH=" libdir)
-                                      (get-environment-variables))
+                                      (map (lambda (kv) (string-append (car kv) "=" (cdr kv)))
+                                           (filter (lambda (kv) (not (equal? (car kv) "GERBIL_LOADPATH")))
+                                                   (get-environment-variables))))
                    arguments: ["-e" (string-append "(import :" prefix "/user-mod :" prefix "/ffi-a :" prefix "/ffi-b)")
                                "-e" "(displayln (list pool-answer (ffi-a-id 10) (ffi-b-id 10)))"]]))
               (out (read-line p))
@@ -1142,8 +1147,8 @@ END
 
 ;; Fast syntactic dependency discovery, per-macro purity classification, soundness
 ;; against expression-position/namespaced impure macros, and .ssi certification round-trips.
-(def (test-fast-dependency-purity)
-  (call-with-temporary-directory "gerbil-fast-purity-"
+(def (test-syntactic-dependency-purity)
+  (call-with-temporary-directory "gerbil-syntactic-purity-"
     (lambda (directory)
       (def srcdir (path-expand "src" directory))
       (def libdir (path-expand "lib" directory))
@@ -1166,12 +1171,12 @@ END
        ;; 1. Relative "./sub/leaf.ss" path normalization (never "<pkg>/./sub/leaf").
        (let ((leaf (wfile "sub/leaf.ss" "(export leaf-v)\n(def leaf-v 7)\n"))
              (user (wfile "rel_user.ss" "(import \"./sub/leaf.ss\")\n(export answer)\n(def answer leaf-v)\n")))
-         (let ((fast (try-fast-module-build-dependencies user #f))
+         (let ((fast (syntactic-module-build-dependencies user #f))
                (full (module-build-dependencies user)))
            (check (and fast #t) => #t)
            (check (module-dependencies->datum fast) => (module-dependencies->datum full))
            (check (and (memq (make-symbol prefix "/sub/leaf") (ModuleDependencies-imports fast)) #t) => #t)
-           (check (fast-file-purity-info leaf #t) => 'pure)))
+           (check (file-dependency-purity leaf #t) => 'pure)))
 
        ;; 2. Expression-position impure macro & namespace-prefixed gx#core-add-input-file! soundness.
        (let ((expr-reader
@@ -1190,10 +1195,10 @@ END
               (wfile "expr_caller.ss"
                 "(import ./expr_reader)\n(export val)\n(def val (read-expr-file \"data.txt\"))\n")))
          ;; Strictly string/path input reader => input-macros, whole-file => impure.
-         (check (fast-file-purity-info expr-reader #f) => '(input-macros read-expr-file))
-         (check (fast-file-purity-info expr-reader #t) => 'impure)
+         (check (file-dependency-purity expr-reader #f) => '(input-macros read-expr-file))
+         (check (file-dependency-purity expr-reader #t) => 'impure)
          ;; Expression-position invocation MUST disqualify fast discovery so data.txt is recorded.
-         (check (try-fast-module-build-dependencies expr-caller #f) => #f)
+         (check (syntactic-module-build-dependencies expr-caller #f) => #f)
          (check (map path-normalize (ModuleDependencies-files (module-build-dependencies expr-caller)))
                 => (list (path-normalize (path-expand "data.txt" srcdir)))))
 
@@ -1239,14 +1244,14 @@ END
              (meta-caller
               (wfile "meta_caller.ss"
                 "(import ./meta_impure)\n(export #t)\n(load-ast \"evil.txt\")\n")))
-         (check (fast-file-purity-info pure-helper #t) => 'pure)
-         (check (try-fast-module-build-dependencies input-provider #f) => #f)
-         (check (fast-file-purity-info input-provider #f) => 'pure)
-         (check (and (try-fast-module-build-dependencies downstream #f) #t) => #t)
-         (check (module-dependencies->datum (try-fast-module-build-dependencies downstream #f))
+         (check (file-dependency-purity pure-helper #t) => 'pure)
+         (check (syntactic-module-build-dependencies input-provider #f) => #f)
+         (check (file-dependency-purity input-provider #f) => 'pure)
+         (check (and (syntactic-module-build-dependencies downstream #f) #t) => #t)
+         (check (module-dependencies->datum (syntactic-module-build-dependencies downstream #f))
                 => (module-dependencies->datum (module-build-dependencies downstream)))
-         (check (fast-file-purity-info meta-impure #f) => '(impure-macros load-ast))
-         (check (fast-file-purity-info meta-caller #f) => 'impure))
+         (check (file-dependency-purity meta-impure #f) => '(impure-macros load-ast))
+         (check (file-dependency-purity meta-caller #f) => 'impure))
 
        ;; 4. Closed-export non-poisoning, only-in narrowing, begin-foreign non-shadowing, defstruct accessors.
        (let ((mixed
@@ -1279,10 +1284,10 @@ END
 (def _ignored (bad-read "evil.txt"))
 END
               )))
-         (check (fast-file-purity-info mixed #f) => '(impure-macros bad-read))
-         (check (and (try-fast-module-build-dependencies only-user #f) #t) => #t)
-         (check (try-fast-module-build-dependencies closed-user #f) => #f)
-         (check (fast-file-purity-info closed-user #f) => 'pure))
+         (check (file-dependency-purity mixed #f) => '(impure-macros bad-read))
+         (check (and (syntactic-module-build-dependencies only-user #f) #t) => #t)
+         (check (syntactic-module-build-dependencies closed-user #f) => #f)
+         (check (file-dependency-purity closed-user #f) => 'pure))
 
        ;; 5. .ssi certification round-trip: dependency-pure-all & dependency-pure-except-inputs.
        (with-output-to-string
@@ -1291,10 +1296,70 @@ END
                  srcdir: srcdir libdir: libdir bindir: bindir parallelize: 0)))
        (let ((pure-ssi  (path-expand (string-append prefix "/pure_helper.ssi") libdir))
              (input-ssi (path-expand (string-append prefix "/expr_reader.ssi") libdir)))
-         (check (fast-ssi-purity-info pure-ssi #f (make-hash-table)) => 'pure)
-         (check (fast-ssi-purity-info pure-ssi #t (make-hash-table)) => 'pure)
-         (check (fast-ssi-purity-info input-ssi #f (make-hash-table)) => '(input-macros read-expr-file))
-         (check (fast-ssi-purity-info input-ssi #t (make-hash-table)) => 'impure))
+         (check (ssi-dependency-purity pure-ssi #f (make-hash-table)) => 'pure)
+         (check (ssi-dependency-purity pure-ssi #t (make-hash-table)) => 'pure)
+         (check (ssi-dependency-purity input-ssi #f (make-hash-table)) => '(input-macros read-expr-file))
+         (check (ssi-dependency-purity input-ssi #t (make-hash-table)) => 'impure))
+
+       ;; 6. Scoped syntactic dependency session, includes-box tracking, mid-session load-path invalidation,
+       ;; and SMP parallel syntactic discovery (>= 16 modules).
+       (let ((inc-file (wfile "part.inc" "(export inc-val)\n(def inc-val 123)\n"))
+             (inc-user (wfile "inc_user.ss" "(include \"part.inc\")\n"))
+             (inc-box  (box '())))
+         (call-with-syntactic-dependency-session
+           (lambda ()
+             (let (d (syntactic-module-build-dependencies inc-user #f #f inc-box))
+               (check (and d #t) => #t)
+               (check (map path-normalize (unbox inc-box)) => (list (path-normalize inc-file))))
+             ;; Mid-session load-path change must invalidate cached resolution cleanly.
+             (let* ((alt-dir (path-expand "alt-lp" directory))
+                    (alt-mod (path-expand "alt_only_mod.ss" alt-dir))
+                    (alt-user (wfile "alt_user.ss" "(import :alt_only_mod)\n(export v)\n(def v alt-v)\n")))
+               (create-directory* alt-dir)
+               (write-file-string alt-mod "(export alt-v)\n(def alt-v 5)\n")
+               (check (syntactic-module-build-dependencies alt-user #f) => #f)
+               (set-load-path! (cons alt-dir (load-path)))
+               (check (and (syntactic-module-build-dependencies alt-user #f) #t) => #t)))))
+       ;; Exercise parallel SMP syntactic discovery (>= 16 modules with parallelize: 4).
+       (let ((mods (map (lambda (i)
+                          (let ((nm (string-append "p" (number->string i))))
+                            (wfile (string-append nm ".ss")
+                                   (string-append "(export v" (number->string i) ")\n(def v" (number->string i) " " (number->string i) ")\n"))
+                            nm))
+                        (iota 18))))
+         (with-output-to-string
+           (lambda ()
+             (make mods srcdir: srcdir libdir: libdir bindir: bindir parallelize: 4)))
+         (check (file-exists? (path-expand (string-append prefix "/p17.ssi") libdir)) => #t))
+       ;; 7. Transitive whole-file purity soundness for for-syntax providers:
+       ;; a provider containing begin-foreign or importing/re-exporting a
+       ;; non-whole-file-pure module (e.g. phase-0 file I/O) must disqualify
+       ;; fast discovery for any for-syntax consumer.
+       (let ((foreign-prov (wfile "foreign_prov.ss"
+                             "(export foreign-v)\n(extern foreign-v)\n(begin-foreign (define foreign-v (c-lambda () int \"___return(7);\")))\n"))
+             (io-base (wfile "io_base.ss"
+                        "(export read-cfg)\n(def (read-cfg p) (read-file-string p))\n"))
+             (io-wrap (wfile "io_wrap.ss"
+                        "(import ./io_base)\n(export wrap-cfg)\n(def (wrap-cfg p) (read-cfg p))\n"))
+             (io-reexp (wfile "io_reexp.ss"
+                         "(import ./io_base)\n(export (import: ./io_base))\n"))
+             (pure-base (wfile "pure_base.ss"
+                          "(export add1)\n(def (add1 x) (fx+ x 1))\n"))
+             (pure-wrap (wfile "pure_wrap.ss"
+                          "(import ./pure_base)\n(export add2)\n(def (add2 x) (add1 (add1 x)))\n"))
+             (use-foreign (wfile "use_foreign_stx.ss"
+                            "(import (for-syntax ./foreign_prov))\n(defsyntax (m stx) (datum->syntax (stx-car stx) (foreign-v)))\n(export a)\n(def a (m))\n"))
+             (use-io-wrap (wfile "use_io_wrap_stx.ss"
+                            "(import (for-syntax ./io_wrap))\n(defsyntax (m stx) (datum->syntax (stx-car stx) (wrap-cfg \"x\")))\n(export a)\n(def a (m))\n"))
+             (use-io-reexp (wfile "use_io_reexp_stx.ss"
+                             "(import (for-syntax ./io_reexp))\n(defsyntax (m stx) (datum->syntax (stx-car stx) (read-cfg \"x\")))\n(export a)\n(def a (m))\n"))
+             (use-pure-wrap (wfile "use_pure_wrap_stx.ss"
+                              "(import (for-syntax ./pure_wrap))\n(defsyntax (m stx) (datum->syntax (stx-car stx) (add2 40)))\n(export a)\n(def a (m))\n")))
+         (check (and (syntactic-module-build-dependencies foreign-prov #f) #t) => #t)
+         (check (syntactic-module-build-dependencies use-foreign #f) => #f)
+         (check (syntactic-module-build-dependencies use-io-wrap #f) => #f)
+         (check (syntactic-module-build-dependencies use-io-reexp #f) => #f)
+         (check (and (syntactic-module-build-dependencies use-pure-wrap #f) #t) => #t))
        (finally (set-load-path! saved-lp)))
       directory)))
 
@@ -1401,5 +1466,5 @@ END
       (test-gsc-pool-canonical-o1))
     (test-case "persistent gsc pool passes module-ref and linker-name via options:"
       (test-gsc-pool-compile-file))
-    (test-case "fast syntactic dependency discovery purity, soundness, and .ssi certification"
-      (test-fast-dependency-purity))))
+    (test-case "syntactic dependency discovery purity, soundness, and .ssi certification"
+      (test-syntactic-dependency-purity))))
