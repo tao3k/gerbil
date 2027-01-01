@@ -110,7 +110,7 @@
           (when (and (not (system-lib-dir? nd))
                      (file-exists? nd)
                      (with-catch (lambda (_) #f)
-                       (lambda () (eq? (file-info-type (file-info nd #f)) 'directory))))
+                       (lambda () (eq? (file-info-type (file-info nd #t)) 'directory))))
             (for-each
               (lambda (name)
                 (when (native-shared-lib-name? name)
@@ -129,19 +129,26 @@
   (let (raw (getenv "GERBIL_CAS_EXTRA_INPUTS" #f))
     (if (or (not raw) (string-empty? raw))
       '()
-      (let ((parts (filter (lambda (s) (not (string-empty? s))) (string-split raw #\:)))
-            (acc   '()))
+      (let ((parts   (filter (lambda (s) (not (string-empty? s))) (string-split raw #\:)))
+            (visited (make-hash-table))
+            (acc     '()))
         (def (add-path! (p : :string))
-          (when (file-exists? p)
-            (let (t (with-catch (lambda (_) #f) (lambda () (file-info-type (file-info p #f)))))
+          (if (not (file-exists? p))
+            (set! acc (cons (cons p "missing") acc))
+            (let (t (with-catch (lambda (_) #f) (lambda () (file-info-type (file-info p #t)))))
               (cond
                ((eq? t 'regular)
                 (let (dig (cas-file-sha256-memo p store))
-                  (when dig (set! acc (cons (cons p dig) acc)))))
+                  (set! acc (cons (cons p (or dig "unreadable")) acc))))
                ((eq? t 'directory)
-                (for-each
-                  (lambda (name) (add-path! (path-expand name p)))
-                  (list-sort string<? (directory-files [path: p ignore-hidden: 'dot-and-dot-dot]))))))))
+                (let (nd (with-catch (lambda (_) p) (lambda () (path-normalize p))))
+                  (unless (hash-key? visited nd)
+                    (hash-put! visited nd #t)
+                    (for-each
+                      (lambda (name) (add-path! (path-expand name p)))
+                      (list-sort string<? (directory-files [path: p ignore-hidden: 'dot-and-dot-dot]))))))
+               (else
+                (set! acc (cons (cons p "non-regular") acc)))))))
         (for-each add-path! parts)
         (list-sort (lambda (a b) (string<? (: (car a) :string) (: (car b) :string))) acc)))))
 
@@ -188,11 +195,11 @@
   (GxtestCasContext
    ctx.store
    ctx.tc
-   ctx.tc-epoch
+   (cas-toolchain-epoch (cas-store-root ctx.store) ctx.tc.abi-key)
    ctx.stdlib-prefix
    ctx.search-dirs
-   ctx.ext-lib-digs
-   ctx.extra-in-digs
+   (digest-runtime-native-libs ctx.store)
+   (digest-extra-env-inputs ctx.store)
    (make-mutex 'cas-gxtest-ctx)
    (make-hash-table)
    (make-hash-table)
@@ -244,31 +251,33 @@
         (for-each (cut collect-import-specs! <> imports-box) (cdr form)))
        (else (void)))))))
 
-(def (walk-top-form-deps! form imports-box includes-box)
+(def (walk-top-form-deps! form imports-box cond-imports-box includes-box (in-cond? : :boolean := #f))
   (when (pair? form)
     (let (head (car form))
       (cond
        ((memq head '(import %#import))
-        (for-each (cut collect-import-specs! <> imports-box) (cdr form)))
+        (let (target-box (if in-cond? cond-imports-box imports-box))
+          (for-each (cut collect-import-specs! <> target-box) (cdr form))))
        ((memq head '(include ##include))
         (when (and (pair? (cdr form)) (string? (cadr form)))
           (set-box! includes-box (cons (cadr form) (unbox includes-box)))))
        ((memq head '(begin %#begin module))
-        (for-each (cut walk-top-form-deps! <> imports-box includes-box) (cdr form)))
+        (for-each (cut walk-top-form-deps! <> imports-box cond-imports-box includes-box in-cond?) (cdr form)))
        ((eq? head 'cond-expand)
         (for-each
           (lambda (clause)
             (when (pair? clause)
-              (for-each (cut walk-top-form-deps! <> imports-box includes-box) (cdr clause))))
+              (for-each (cut walk-top-form-deps! <> imports-box cond-imports-box includes-box #t) (cdr clause))))
           (cdr form)))
        (else (void))))))
 
 (def (read-file-static-deps (ctx : GxtestCasContext) (norm-path : :string))
   (let (cached (with-deferred-mutex ctx.mx (hash-get ctx.deps-memo norm-path)))
     (if cached
-      (values (car cached) (cdr cached))
-      (let ((imports-box  (box '()))
-            (includes-box (box '())))
+      (values (vector-ref cached 0) (vector-ref cached 1) (vector-ref cached 2))
+      (let ((imports-box      (box '()))
+            (cond-imports-box (box '()))
+            (includes-box     (box '())))
         (let (ok?
               (with-catch
                (lambda (_) #f)
@@ -286,16 +295,59 @@
                             ((memq form '(package: namespace:))
                              (read port))
                             (else
-                             (walk-top-form-deps! form imports-box includes-box)))
+                             (walk-top-form-deps! form imports-box cond-imports-box includes-box #f)))
                            (lp))))))
                  #t)))
           (let ((res (if ok?
-                       (cons (reverse (unbox imports-box))
-                             (reverse (unbox includes-box)))
-                       (cons #f #f))))
+                       (vector (reverse (unbox imports-box))
+                               (reverse (unbox cond-imports-box))
+                               (reverse (unbox includes-box)))
+                       (vector #f #f #f))))
             (with-deferred-mutex ctx.mx
               (hash-put! ctx.deps-memo norm-path res))
-            (values (car res) (cdr res))))))))
+            (values (vector-ref res 0) (vector-ref res 1) (vector-ref res 2))))))))
+
+(def (virtual-builtin-import-spec? spec)
+  => :boolean
+  (:- (and (symbol? spec)
+           (let (s (symbol->string spec))
+             (or (string-prefix? ":<" s)
+                 (string-prefix? ":gerbil/" s))))
+      :boolean))
+
+;; Resolve a `:pkg/mod` import against local ancestor `gerbil.pkg` files so
+;; uncompiled local package helpers are included in the gxtest Merkle DAG.
+(def (resolve-via-local-gerbil-pkg (rel : :string) (cur-dir : :string))
+  => (Maybe :string)
+  (let lp ((dir (path-strip-trailing-directory-separator
+                 (with-catch (lambda (_) cur-dir) (lambda () (path-normalize cur-dir))))))
+    (let* ((pkg-file (path-expand "gerbil.pkg" dir))
+           (hit
+            (and (file-exists? pkg-file)
+                 (with-catch (lambda (_) #f)
+                   (lambda ()
+                     (let* ((plist (call-with-input-file pkg-file read))
+                            (pkg   (and (list? plist)
+                                        (let (p (memq 'package: plist))
+                                          (and (pair? p) (pair? (cdr p)) (cadr p)))))
+                            (pfx   (and (symbol? pkg) (string-append (symbol->string pkg) "/"))))
+                       (and pfx
+                            (string-prefix? pfx rel)
+                            (let* ((sub (substring rel (string-length pfx) (string-length rel)))
+                                   (ss  (path-expand (string-append sub ".ss") dir))
+                                   (sld (path-expand (string-append sub ".sld") dir))
+                                   (scm (path-expand (string-append sub ".scm") dir)))
+                              (cond
+                               ((file-exists? ss)  (path-normalize ss))
+                               ((file-exists? sld) (path-normalize sld))
+                               ((file-exists? scm) (path-normalize scm))
+                               (else #f))))))))))
+      (if hit
+        hit
+        (let (parent (path-strip-trailing-directory-separator (path-directory dir)))
+          (if (or (string-empty? parent) (string=? parent dir))
+            #f
+            (lp parent)))))))
 
 (def (resolve-import-path (ctx : GxtestCasContext) spec (cur-dir : :string))
   => (Maybe :string)
@@ -330,7 +382,8 @@
           (cond
            ((string-prefix? ":" s)
             (let (rel (substring s 1 (string-length s)))
-              (try-mod-in-dirs rel ctx.search-dirs)))
+              (or (try-mod-in-dirs rel ctx.search-dirs)
+                  (resolve-via-local-gerbil-pkg rel cur-dir))))
            ((or (string-prefix? "./" s) (string-prefix? "../" s))
             (let* ((base (path-expand s cur-dir))
                    (ssi  (string-append base ".ssi"))
@@ -465,7 +518,7 @@
                       (and d (list (cons (path-strip-directory norm) d)))))))
             (if (not (pair? self-digs))
               #f
-              (let-values (((imports includes) (read-file-static-deps ctx norm)))
+              (let-values (((imports cond-imports includes) (read-file-static-deps ctx norm)))
                 (if (not imports)
                   #f
                   (let* ((cur-dir   (path-directory norm))
@@ -487,12 +540,30 @@
                       (lambda (imp)
                         (when ok?
                           (let (resolved (resolve-import-path ctx imp cur-dir))
-                            (when resolved
+                            (cond
+                             (resolved
                               (let (d (compute-module-closure-digest ctx resolved runtime? new-stack))
                                 (if d
                                   (set! dep-digs (cons (cons (object->string imp) d) dep-digs))
-                                  (set! ok? #f)))))))
+                                  (set! ok? #f))))
+                             ((virtual-builtin-import-spec? imp)
+                              (set! dep-digs (cons (cons (object->string imp) "virtual-builtin") dep-digs)))
+                             (else
+                              ;; Unresolved unconditional import: fail closed so an untracked
+                              ;; dependency can never produce a stale pass/expand cache hit.
+                              (set! ok? #f))))))
                       imports)
+                    (for-each
+                      (lambda (imp)
+                        (when ok?
+                          (let (resolved (resolve-import-path ctx imp cur-dir))
+                            (if resolved
+                              (let (d (compute-module-closure-digest ctx resolved runtime? new-stack))
+                                (if d
+                                  (set! dep-digs (cons (cons (string-append "cond:" (object->string imp)) d) dep-digs))
+                                  (set! ok? #f)))
+                              (set! dep-digs (cons (cons (string-append "cond-absent:" (object->string imp)) "absent") dep-digs))))))
+                      cond-imports)
                     (and ok?
                          (let* ((sorted-deps (list-sort (lambda (a b) (string<? (: (car a) :string) (: (car b) :string)))
                                                         dep-digs))

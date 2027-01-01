@@ -596,4 +596,54 @@
           (let-values (((st3 out3) (run-cli directory ["-v" "0" "spec-test.ss"] env: cas-env)))
             (check st3 => 0)
             (check (call-with-input-file out-log read-all-as-lines) => '("11" "21"))
-            (check (rx-match? (compile-rx "pass=0h/1m") out3) => #t)))))))
+            (check (rx-match? (compile-rx "pass=0h/1m") out3) => #t)))))
+
+    (test-case "CAS tracks local uncompiled relative helper and symlinked extra inputs"
+      (call-with-temporary-directory "gxtest-cas-pkg-sym-"
+        (lambda (directory)
+          (def cas-dir  (path-expand "cas-store" directory))
+          (def out-log  (path-expand "pkg-sym.log" directory))
+          (def fix-real (path-expand "fixture-target.txt" directory))
+          (def fix-link (path-expand "fixture-link.txt" directory))
+          (write-file-string fix-real "alpha")
+          (create-symbolic-link fix-real fix-link)
+          (write-fixture directory "helper.ss"
+            '((export helper-val)
+              (def (helper-val) "h1")))
+          (write-fixture directory "local-test.ss"
+            `((import :std/test :std/misc/ports "./helper")
+              (export local-test)
+              (def local-test
+                (test-suite "local-pkg-and-symlink"
+                  (test-case "reads helper and symlinked fixture"
+                    (let ((v (string-append (helper-val) ":" (read-file-string ,fix-link))))
+                      (call-with-output-file [path: ,out-log append: #t create: 'maybe]
+                        (lambda (p) (display v p) (newline p)))
+                      (check (> (string-length v) 0) => #t)))))))
+          (def cas-env ["GERBIL_CAS=1"
+                        (string-append "GERBIL_CAS_DIR=" cas-dir)
+                        (string-append "GERBIL_CAS_EXTRA_INPUTS=" fix-link)
+                        "GERBIL_CAS_RECEIPT=1"])
+          ;; 1. Cold run logs h1:alpha
+          (let-values (((st1 _) (run-cli directory ["-v" "0" "local-test.ss"] env: cas-env)))
+            (check st1 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("h1:alpha")))
+          ;; 2. Warm run hits pass CAS
+          (let-values (((st2 out2) (run-cli directory ["-v" "0" "local-test.ss"] env: cas-env)))
+            (check st2 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("h1:alpha"))
+            (check (rx-match? (compile-rx "pass=1h/0m") out2) => #t))
+          ;; 3. Edit uncompiled local ./helper -> MUST miss pass CAS & log h2:alpha
+          (write-fixture directory "helper.ss"
+            '((export helper-val)
+              (def (helper-val) "h2")))
+          (let-values (((st3 out3) (run-cli directory ["-v" "0" "local-test.ss"] env: cas-env)))
+            (check st3 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("h1:alpha" "h2:alpha"))
+            (check (rx-match? (compile-rx "pass=0h/1m") out3) => #t))
+          ;; 4. Edit symlinked fixture target -> MUST miss pass CAS & log h2:beta
+          (write-file-string fix-real "beta")
+          (let-values (((st4 out4) (run-cli directory ["-v" "0" "local-test.ss"] env: cas-env)))
+            (check st4 => 0)
+            (check (call-with-input-file out-log read-all-as-lines) => '("h1:alpha" "h2:alpha" "h2:beta"))
+            (check (rx-match? (compile-rx "pass=0h/1m") out4) => #t)))))))

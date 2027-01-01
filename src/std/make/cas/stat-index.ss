@@ -147,13 +147,20 @@
   => :void
   (let* ((cur-hwm (: (unbox idx.clock-hwm) :flonum))
          (eff-hwm (max cur-hwm seen-hwm)))
-    (if (< now (- eff-hwm 1.0))
-      ;; Backward wall-clock jump detected: tighten skew-floor so pre-jump
-      ;; stat-sigs whose mtime >= (skew-floor - 2.0) are never trusted blindly.
-      (let (prev-floor (unbox idx.skew-floor))
-        (set-box! idx.clock-hwm eff-hwm)
-        (set-box! idx.skew-floor (if (real? prev-floor) (min prev-floor now) now)))
-      (set-box! idx.clock-hwm (max eff-hwm now))))
+    (cond
+     ((< now (- cur-hwm 1.0))
+      ;; In-process backward wall-clock jump: discard all in-memory pre-jump stat
+      ;; tables and dirty deltas so no entry cached prior to the jump can match.
+      (hash-clear! idx.dir-tables)
+      (hash-clear! idx.dirty-dirs)
+      (set-box! idx.clock-hwm eff-hwm)
+      (set-box! idx.skew-floor 0.0))
+     ((< now (- seen-hwm 1.0))
+      ;; On-disk shard came from ahead of current wall clock (backward jump happened
+      ;; between runs; exact nadir is unknown). Caller quarantines the suspect shard.
+      (set-box! idx.clock-hwm eff-hwm))
+     (else
+      (set-box! idx.clock-hwm (max eff-hwm now)))))
   (void))
 
 (def (load-dir-table! (idx : StatIndex) (dir : :string))
@@ -162,12 +169,16 @@
           (let ((sf  (dir-shard-file idx dir))
                 (now (time->seconds (current-time))))
             (let-values (((tbl disk-hwm ok?) (read-shard-file sf)))
-              (unless ok?
-                ;; L3 local workspace self-heal: atomically quarantine corrupt stat shard
-                (cas-quarantine-workspace-scope! sf))
-              (record-clock-observation! idx now disk-hwm)
-              (hash-put! idx.dir-tables dir tbl)
-              tbl)))
+              (let (backward-jump? (and ok? (< now (- disk-hwm 1.0))))
+                (when (or (not ok?) backward-jump?)
+                  ;; L3 local workspace self-heal: atomically quarantine corrupt or
+                  ;; backward-clock-skewed stat shard so pre-jump digests can never
+                  ;; survive an arbitrary-depth NTP/VM clock step.
+                  (cas-quarantine-workspace-scope! sf))
+                (record-clock-observation! idx now disk-hwm)
+                (let (clean-tbl (if (or (not ok?) backward-jump?) (make-hash-table) tbl))
+                  (hash-put! idx.dir-tables dir clean-tbl)
+                  clean-tbl)))))
       HashTable))
 
 (def (stat-cache-get (store    : CasStore)
@@ -251,28 +262,35 @@
                   (lambda ()
                     (cas-with-file-lock lock-path
                       (lambda ()
-                        (let-values (((merged disk-hwm ok?) (read-shard-file sf)))
-                          (unless ok?
-                            (cas-quarantine-workspace-scope! sf))
-                          (for-each
-                            (lambda (kv) (hash-put! merged (car kv) (cdr kv)))
-                            delta)
-                          (let ((rows '())
-                                (eff-hwm (max cur-hwm disk-hwm)))
-                            (hash-for-each
-                              (lambda (k pr) (set! rows (cons (vector k (car pr) (cdr pr)) rows)))
-                              merged)
-                            (unwind-protect
-                              (begin
-                                (call-with-output-file tmp
-                                  (lambda (p)
-                                    (write (list +stat-cache-magic+ rows eff-hwm) p)
-                                    (newline p)))
-                                (rename-file tmp sf #t)
-                                (set! done? #t))
-                              (unless done?
-                                (when (file-exists? tmp)
-                                  (with-catch void (lambda () (delete-file tmp))))))))))))))))
+                        (let-values (((disk-tbl disk-hwm ok?) (read-shard-file sf)))
+                          (let* ((flush-now      (time->seconds (current-time)))
+                                 (backward-jump? (and ok? (< flush-now (- disk-hwm 1.0))))
+                                 (merged         (if (or (not ok?) backward-jump?)
+                                                   (begin
+                                                     (cas-quarantine-workspace-scope! sf)
+                                                     (make-hash-table))
+                                                   disk-tbl)))
+                            (for-each
+                              (lambda (kv) (hash-put! merged (car kv) (cdr kv)))
+                              delta)
+                            (let ((rows '())
+                                  (eff-hwm (if backward-jump?
+                                             flush-now
+                                             (max cur-hwm disk-hwm flush-now))))
+                              (hash-for-each
+                                (lambda (k pr) (set! rows (cons (vector k (car pr) (cdr pr)) rows)))
+                                merged)
+                              (unwind-protect
+                                (begin
+                                  (call-with-output-file tmp
+                                    (lambda (p)
+                                      (write (list +stat-cache-magic+ rows eff-hwm) p)
+                                      (newline p)))
+                                  (rename-file tmp sf #t)
+                                  (set! done? #t))
+                                (unless done?
+                                  (when (file-exists? tmp)
+                                    (with-catch void (lambda () (delete-file tmp)))))))))))))))))
         to-write)))
   (void))
 

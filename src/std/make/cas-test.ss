@@ -1913,4 +1913,135 @@
                        (string-append "mod.o1: " (path-expand "ephemeral.c" ddir) " " hdr-a "\n"))
                      (check (cas-parse-cc-depfile dep3 "" allow-missing-c?: #t)
                             => (list (path-normalize hdr-a)))
-                     (check (cas-parse-cc-depfile dep2 "" allow-missing-c?: #t) => #f)))))))))
+                     (check (cas-parse-cc-depfile dep2 "" allow-missing-c?: #t) => #f))
+
+                   ;; 21. Stat-index backward clock-jump nadir poisoning guard:
+                   ;;     Even when a file's mtime predates `now - 2.0` (edited at the
+                   ;;     unobserved nadir of a backward NTP jump), a shard with future
+                   ;;     `clock-hwm` MUST be quarantined and never return stale digests:
+                   (let* ((nadir-cas (open-cas-store (path-expand "cas-nadir" root)))
+                          (ndir      (path-expand "nadir-src" root))
+                          (nf        (path-expand "nadir.ss" ndir)))
+                     (create-directory* ndir)
+                     (write-file-string nf "(def nadir-v 2)\n")
+                     (run-process ["touch" "-t" "202401010000" nf]
+                                  stdin-redirection: #f stdout-redirection: #f stderr-redirection: #f
+                                  coprocess: void)
+                     (let* ((norm-nf  (path-normalize (path-expand nf)))
+                            (sig      (cas-file-stat-sig norm-nf))
+                            (real-dig (cas-sha256-hex-file norm-nf))
+                            (sc-dir   (path-expand "stat-cache" (cas-store-root nadir-cas)))
+                            (sf       (path-expand
+                                       (string-append (substring (cas-sha256-hex-string (path-directory norm-nf)) 0 20)
+                                                      ".sexp")
+                                       sc-dir))
+                            (fut-hwm  (+ (time->seconds (current-time)) 600.0)))
+                       (create-directory* sc-dir)
+                       (call-with-output-file sf
+                         (lambda (p)
+                           (write (list 'gerbil-cas-stat
+                                        (list (vector "sha256:nadir.ss" sig "deadbeef00000000nadirpoison"))
+                                        fut-hwm)
+                                  p)
+                           (newline p)))
+                       (check (cas-file-sha256-memo nf nadir-cas) => real-dig)
+                       (cas-stat-cache-flush! nadir-cas)
+                       ;; Quarantine evidence created & fresh shard now holds real-dig:
+                       (let (qfiles (filter (lambda (n) (string-contains n ".quarantine."))
+                                            (directory-files [path: sc-dir ignore-hidden: 'dot-and-dot-dot])))
+                         (check (pair? qfiles) => #t))))
+
+                   ;; 22. Epoch-versioned L2 PCH/ThinLTO quarantine isolation + dead `.shards` tmp reap:
+                   (let* ((ep-cas   (open-cas-store (path-expand "cas-ep-iso" root)))
+                          (ep-root  (cas-store-root ep-cas))
+                          (tc-key   "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2")
+                          (lto-e1   (cas-thinlto-cache-dir ep-root tc-key))
+                          (scope-d  (cas-toolchain-scope-dir ep-root tc-key))
+                          (pch-e1   (path-expand "pch/e1/obj-prod-aaa" scope-d))
+                          (pch-e2   (path-expand "pch/e2/obj-prod-aaa" scope-d))
+                          (lto-e2   (path-expand "thinlto/e2" scope-d)))
+                     (check (string-suffix? "/thinlto/e1" lto-e1) => #t)
+                     (for-each create-directory* [lto-e1 pch-e1 pch-e2 lto-e2])
+                     (write-file-string (path-expand "p1" pch-e1) "ep1")
+                     (write-file-string (path-expand "p2" pch-e2) "ep2")
+                     (write-file-string (path-expand "l1" lto-e1) "lto1")
+                     (write-file-string (path-expand "l2" lto-e2) "lto2")
+                     (cas-quarantine-toolchain-scope! ep-cas tc-key reason: 'epoch-isolation-test)
+                     ;; Epoch advanced to 2; e1 dirs quarantined; e2 dirs 100% untouched!
+                     (check (cas-toolchain-epoch ep-root tc-key) => 2)
+                     (check (file-exists? (path-expand "pch/e1" scope-d)) => #f)
+                     (check (file-exists? lto-e1) => #f)
+                     (check (file-exists? (path-expand "p2" pch-e2)) => #t)
+                     (check (file-exists? (path-expand "l2" lto-e2)) => #t)
+                     (check (cas-thinlto-cache-dir ep-root tc-key) => lto-e2)
+                     ;; Dead-PID `.shards.<dead-pid>.*` tmp dir must be reaped:
+                     (let* ((dead-pid-str (run-process ["sh" "-c" "echo $$"]))
+                            (dead-pid     (string->number (string-trim dead-pid-str)))
+                            (shard-tmp    (path-expand (string-append ".shards." (number->string dead-pid) ".99.m.o")
+                                                       (path-expand "tmp" ep-root))))
+                       (create-directory* shard-tmp)
+                       (write-file-string (path-expand "s0.o" shard-tmp) "orphan")
+                       (check (>= (cas-prune-dead-tmp! ep-cas) 1) => #t)
+                       (check (file-exists? shard-tmp) => #f)))
+
+                   ;; 23. Executable link Pre/Post Torn-Commit Gate:
+                   ;;     Mutating an input `.o` mid-link MUST abort CAS publication!
+                   (let* ((lk-cas (open-cas-store (path-expand "cas-lk-torn" root)))
+                          (lk-dir (path-expand "lk-torn" root))
+                          (in-o   (path-expand "input.o" lk-dir))
+                          (out-b  (path-expand "app.bin" lk-dir)))
+                     (create-directory* lk-dir)
+                     (write-file-string in-o "OBJ-V1-BYTES")
+                     (check (cas-link-executable-cached!
+                             lk-cas "cc" [in-o] '() out-b
+                             (lambda ()
+                               ;; Concurrent agent mutates input.o mid-link!
+                               (write-file-string in-o "OBJ-V2-TORN-MID-LINK")
+                               (write-file-string out-b "TORN-BIN")))
+                            => 'built)
+                     ;; Restore V1 bytes and link again: MUST NOT hit the torn V1 key!
+                     (write-file-string in-o "OBJ-V1-BYTES")
+                     (check (cas-link-executable-cached!
+                             lk-cas "cc" [in-o] '() out-b
+                             (lambda () (write-file-string out-b "CLEAN-V1-BIN")))
+                            => 'built)
+                     ;; Now clean V1 IS cached and hits:
+                     (check (cas-link-executable-cached!
+                             lk-cas "cc" [in-o] '() out-b
+                             (lambda () (error "should hit clean V1")))
+                            => 'hit)
+                     (check (read-file-string out-b) => "CLEAN-V1-BIN"))
+
+                   ;; 24. `cas-gxtest-fresh-memo-context` re-reads `tc-epoch` & symlinked `extra-in-digs`:
+                   (let* ((tc-cas   (open-cas-store (path-expand "cas-gx-fresh" root)))
+                          (gx-dir   (path-expand "gx-fresh" root))
+                          (tfile    (path-expand "sample-test.ss" gx-dir))
+                          (fix-real (path-expand "fixture-real.txt" gx-dir))
+                          (fix-link (path-expand "fixture-link.txt" gx-dir))
+                          (old-ext  (getenv "GERBIL_CAS_EXTRA_INPUTS" #f)))
+                     (create-directory* gx-dir)
+                     (write-file-string tfile "(import :std/test)\n(export t-test)\n(def t-test (test-suite \"s\" (test-case \"c\" (check 1 => 1))))\n")
+                     (write-file-string fix-real "fixture-v1\n")
+                     (create-symbolic-link fix-real fix-link)
+                     (unwind-protect
+                       (begin
+                         (setenv "GERBIL_CAS_EXTRA_INPUTS" fix-link)
+                         (let* ((ctx1 (make-gxtest-cas-context tc-cas))
+                                (k1   (cas-gxtest-pass-key ctx1 tfile)))
+                           (check (string? k1) => #t)
+                           ;; Mutate symlink target mid-test -> fresh memo context MUST yield a new key!
+                           (write-file-string fix-real "fixture-v2-changed\n")
+                           (let* ((ctx2 (cas-gxtest-fresh-memo-context ctx1))
+                                  (k2   (cas-gxtest-pass-key ctx2 tfile)))
+                             (check (string? k2) => #t)
+                             (check (not (string=? k1 k2)) => #t)
+                             ;; L2 toolchain quarantine mid-test -> fresh memo context MUST bump epoch & key!
+                             (using (tc (cas-current-toolchain) :- CasToolchain)
+                               (cas-quarantine-toolchain-scope! tc-cas tc.abi-key reason: 'gxtest-epoch-test))
+                             (let* ((ctx3 (cas-gxtest-fresh-memo-context ctx2))
+                                    (k3   (cas-gxtest-pass-key ctx3 tfile)))
+                               (check (string? k3) => #t)
+                               (check (not (string=? k2 k3)) => #t)))))
+                       (if old-ext
+                         (setenv "GERBIL_CAS_EXTRA_INPUTS" old-ext)
+                         (setenv "GERBIL_CAS_EXTRA_INPUTS")))))))))))

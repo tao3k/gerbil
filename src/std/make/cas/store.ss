@@ -798,7 +798,8 @@ END-C
           (lambda ()
             ;; Phase 1: Advance epoch monotonically BEFORE moving PCH/ThinLTO so no peer
             ;; can publish a manifest tagged with the stale epoch against quarantined state.
-            (let* ((next-ep (fx1+ (cas-toolchain-epoch store.root abi-key)))
+            (let* ((prev-ep (cas-toolchain-epoch store.root abi-key))
+                   (next-ep (fx1+ prev-ep))
                    (ep-path (path-expand "epoch" scope-dir))
                    (tmp     (next-tmp-path scope-dir "ep"))
                    (done?   #f))
@@ -812,18 +813,33 @@ END-C
                           (newline port)))
                       (rename-file tmp ep-path #t)
                       (set! done? #t))
-                    (unless done? (safe-unlink! tmp))))))
-            ;; Phase 2: Move PCH/ThinLTO caches to quarantine.
-            (let ((moved 0))
-              (when (quarantine-move-path! store pch-dir (string-append tag-prefix "pch"))
-                (set! moved (fx1+ moved)))
-              (when (quarantine-move-path! store lto-dir (string-append tag-prefix "thinlto"))
-                (set! moved (fx1+ moved)))
-              (with-deferred-mutex store.tc-fault-mx
-                (hash-put! store.tc-faults abi-key 0))
-              (cas-reset-toolchain-cache!)
-              (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed)
-              moved)))
+                    (unless done? (safe-unlink! tmp)))))
+              ;; Phase 2: Move ONLY the previous epoch's PCH/ThinLTO caches (plus any
+              ;; legacy unversioned directory when no next-epoch subdir exists) to
+              ;; quarantine so builders on `next-ep` never race with quarantine renames.
+              (let ((moved 0)
+                    (prev-tag (string-append "e" (number->string prev-ep)))
+                    (next-tag (string-append "e" (number->string next-ep))))
+                (for-each
+                  (lambda (base-dir suffix)
+                    (let ((ep-dir   (path-expand prev-tag base-dir))
+                          (next-dir (path-expand next-tag base-dir)))
+                      (cond
+                       ((file-exists? ep-dir)
+                        (when (quarantine-move-path! store ep-dir
+                                                     (string-append tag-prefix prev-tag "-" suffix))
+                          (set! moved (fx1+ moved))))
+                       ((and (file-exists? base-dir) (not (file-exists? next-dir)))
+                        (when (quarantine-move-path! store base-dir
+                                                     (string-append tag-prefix suffix))
+                          (set! moved (fx1+ moved)))))))
+                  [pch-dir lto-dir]
+                  '("pch" "thinlto"))
+                (with-deferred-mutex store.tc-fault-mx
+                  (hash-put! store.tc-faults abi-key 0))
+                (cas-reset-toolchain-cache!)
+                (atomic-fxbox-fetch-add! store.heals-box 1 'relaxed)
+                moved))))
         :fixnum)))
 
 ;; Record an L0 fault on `abi-key`; if consecutive faults reach the L2 threshold,
@@ -1582,7 +1598,7 @@ END-C
                   (pair? (cddr parts))
                   (let* ((tag (cadr parts))
                          (raw (caddr parts))
-                         (n   (and (member tag '("blob" "man" "lease" "root" "stat" "dyn" "st" "ep" "place" "mat"))
+                         (n   (and (member tag '("blob" "man" "lease" "root" "stat" "dyn" "st" "ep" "place" "mat" "shards"))
                                    (string->number raw))))
                     (and (fixnum? n) (fx> n 0) (: n :fixnum))))))
       (Maybe :fixnum)))

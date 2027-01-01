@@ -789,26 +789,34 @@ END-C
   => :string
   (if (not (file-exists? incdir))
     "no-incdir"
-    (let (entries '())
+    (let ((entries '())
+          (visited (make-hash-table)))
       (def (collect-dir! (rel-prefix : :string) (dir : :string))
         => :void
-        (when (and (file-exists? dir) (eq? (file-info-type (file-info dir #f)) 'directory))
-          (for-each
-            (lambda (name)
-              (let ((full (path-expand name dir))
-                    (rel (if (string-empty? rel-prefix) name (string-append rel-prefix "/" name))))
-                (when (file-exists? full)
-                  (let (t (file-info-type (file-info full #f)))
-                    (cond
-                     ((eq? t 'directory)
-                      (collect-dir! rel full))
-                     ((and (eq? t 'regular)
-                           (string-suffix? ".h" name)
-                           (not (generated-pch-wrapper-header? name)))
-                      (let (d (cas-sha256-hex-file full))
-                        (when d
-                          (set! entries (cons (cons rel d) entries))))))))))
-            (list-sort string<? (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+        (let (norm-dir (with-catch (lambda (_) dir) (lambda () (path-normalize dir))))
+          (when (and (not (hash-key? visited norm-dir))
+                     (file-exists? dir)
+                     (with-catch (lambda (_) #f)
+                       (lambda () (eq? (file-info-type (file-info dir #t)) 'directory))))
+            (hash-put! visited norm-dir #t)
+            (for-each
+              (lambda (name)
+                (let ((full (path-expand name dir))
+                      (rel (if (string-empty? rel-prefix) name (string-append rel-prefix "/" name))))
+                  (when (file-exists? full)
+                    (let (fi (with-catch (lambda (_) #f) (lambda () (file-info full #t))))
+                      (when fi
+                        (let (t (file-info-type fi))
+                          (cond
+                           ((eq? t 'directory)
+                            (collect-dir! rel full))
+                           ((and (eq? t 'regular)
+                                 (string-suffix? ".h" name)
+                                 (not (generated-pch-wrapper-header? name)))
+                            (let (d (cas-sha256-hex-file full))
+                              (when d
+                                (set! entries (cons (cons rel d) entries))))))))))))
+              (list-sort string<? (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot])))))
         (void))
       (collect-dir! "" incdir)
       (cas-sha256-hex-string
@@ -1080,32 +1088,36 @@ END-C
   => List
   (if (not (file-exists? incdir))
     '()
-    (let (entries '())
+    (let ((entries '())
+          (visited (make-hash-table)))
       (def (collect-dir! (rel-prefix : :string) (dir : :string))
         => :void
-        (when (and (file-exists? dir)
-                   (with-catch (lambda (_) #f)
-                     (lambda () (eq? (file-info-type (file-info dir #f)) 'directory))))
-          (for-each
-            (lambda (name)
-              (let ((full (path-expand name dir))
-                    (rel  (if (string-empty? rel-prefix) name (string-append rel-prefix "/" name))))
-                (when (file-exists? full)
-                  (let (fi (with-catch (lambda (_) #f) (lambda () (file-info full #f))))
-                    (when fi
-                      (let (t (file-info-type fi))
-                        (cond
-                         ((eq? t 'directory)
-                          (collect-dir! rel full))
-                         ((and (eq? t 'regular)
-                               (string-suffix? ".h" name)
-                               (not (generated-pch-wrapper-header? name)))
-                          (set! entries
-                            (cons (list rel
-                                        (file-info-size fi)
-                                        (time->seconds (file-info-last-modification-time fi)))
-                                  entries))))))))))
-            (list-sort string<? (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))))
+        (let (norm-dir (with-catch (lambda (_) dir) (lambda () (path-normalize dir))))
+          (when (and (not (hash-key? visited norm-dir))
+                     (file-exists? dir)
+                     (with-catch (lambda (_) #f)
+                       (lambda () (eq? (file-info-type (file-info dir #t)) 'directory))))
+            (hash-put! visited norm-dir #t)
+            (for-each
+              (lambda (name)
+                (let ((full (path-expand name dir))
+                      (rel  (if (string-empty? rel-prefix) name (string-append rel-prefix "/" name))))
+                  (when (file-exists? full)
+                    (let (fi (with-catch (lambda (_) #f) (lambda () (file-info full #t))))
+                      (when fi
+                        (let (t (file-info-type fi))
+                          (cond
+                           ((eq? t 'directory)
+                            (collect-dir! rel full))
+                           ((and (eq? t 'regular)
+                                 (string-suffix? ".h" name)
+                                 (not (generated-pch-wrapper-header? name)))
+                            (set! entries
+                              (cons (list rel
+                                          (file-info-size fi)
+                                          (time->seconds (file-info-last-modification-time fi)))
+                                    entries))))))))))
+              (list-sort string<? (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot])))))
         (void))
       (collect-dir! "" incdir)
       (list-sort (lambda (a b) (string<? (: (car a) :string) (: (car b) :string))) entries))))
@@ -1125,6 +1137,8 @@ END-C
 (def (toolchain-live-stamps (tc : CasToolchain))
   (list (file-stamp tc.gsc-path)
         (file-stamp tc.gambuild-path)
+        (file-stamp (resolve-executable-in-path tc.cc))
+        (and tc.pure-shard-cc (file-stamp (resolve-executable-in-path tc.pure-shard-cc)))
         (header-tree-stamps tc.gambit-incdir)
         (file-stamp (path-expand "gerbil/core.ssi" tc.gambit-libdir))
         (file-stamp (path-expand "gerbil/builtin.ssxi" tc.gambit-libdir))
@@ -1209,6 +1223,8 @@ END-C
   (let (env-sig (list (gerbil-version-string)
                       (system-type-string)
                       (gerbil-runtime-smp?)
+                      (gerbil-home)
+                      (getenv "PATH" #f)
                       (getenv "GERBIL_BUILD_PREFIX" #f)
                       (getenv "GERBIL_GSC" #f)
                       (getenv "GERBIL_GCC" #f)
@@ -1333,7 +1349,9 @@ END-C
 
 (def (cas-thinlto-cache-dir (cas-root : :string) (abi-key : :string))
   => :string
-  (path-expand "thinlto" (cas-toolchain-scope-dir cas-root abi-key)))
+  (let (ep (cas-toolchain-epoch cas-root abi-key))
+    (path-expand (string-append "thinlto/e" (number->string ep))
+                 (cas-toolchain-scope-dir cas-root abi-key))))
 
 (def (thinlto-active-in-flags? (flags : List))
   => :boolean
@@ -1501,8 +1519,10 @@ END-C
                     (and (file-exists? p) p))))
           (if (not src-pch-hdr)
             []
-            (let* ((inc-tag (substring (cas-sha256-hex-string tc.gambit-incdir) 0 12))
-                   (pch-dir (path-expand (string-append "pch/" (symbol->string mode) "-"
+            (let* ((ep      (cas-toolchain-epoch cas-root tc.abi-key))
+                   (inc-tag (substring (cas-sha256-hex-string tc.gambit-incdir) 0 12))
+                   (pch-dir (path-expand (string-append "pch/e" (number->string ep) "/"
+                                                        (symbol->string mode) "-"
                                                         (symbol->string track)
                                                         (if dbg-g? "-g" "") "-" inc-tag)
                                          (cas-toolchain-scope-dir cas-root tc.abi-key)))

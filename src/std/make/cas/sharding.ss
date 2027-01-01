@@ -268,9 +268,12 @@
         (if (not (fx= (length deps-man.outputs) 1))
           #f
           (:- (with-catch
-               (lambda (_) #f)
+               (lambda (e)
+                 (when (or (CasDigestMismatchError? e) (CasMissingBlobError? e))
+                   (cas-evict-manifest! store base-k))
+                 #f)
                (lambda ()
-                 (let* ((bv (cas-entry-bytes store (car deps-man.outputs) verify?: #f))
+                 (let* ((bv (cas-entry-bytes store (car deps-man.outputs) verify?: #t))
                         (d  (call-with-input-string (utf8->string bv) read)))
                    (and (pair? d)
                         (eq? (car d) 'gerbil-ffi-deps)
@@ -296,9 +299,12 @@
       (using (deps-man dm :- CasManifest)
         (:- (and (fx= (length deps-man.outputs) 1)
                  (with-catch
-                  (lambda (_) #f)
+                  (lambda (e)
+                    (when (or (CasDigestMismatchError? e) (CasMissingBlobError? e))
+                      (cas-evict-manifest! store base-k))
+                    #f)
                   (lambda ()
-                    (let* ((bv (cas-entry-bytes store (car deps-man.outputs) verify?: #f))
+                    (let* ((bv (cas-entry-bytes store (car deps-man.outputs) verify?: #t))
                            (d  (call-with-input-string (utf8->string bv) read)))
                       (and (pair? d)
                            (eq? (car d) 'gerbil-ffi-deps)
@@ -1078,8 +1084,11 @@
                               (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
                                     (o1-fmt   (cas-detect-o1-format tmp-o1))
                                     (o1-dig   #f)
-                                    (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
-                                                (and (string? post-dig) (string=? scm-dig post-dig)))))
+                                    (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                                   (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                     (and (string? post-dig) (string=? scm-dig post-dig)))
+                                                   (equal? (cas-resolve-external-lib-digests store (append ld-prelude ld-opts))
+                                                           ext-lib-digs))))
                                 (when same-in?
                                   (if (not ffi?)
                                     (let (man (cas-publish-manifest! store base-k
@@ -1151,8 +1160,11 @@
                       (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
                             (o1-fmt   (cas-detect-o1-format tmp-o1))
                             (o1-dig   #f)
-                            (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
-                                        (and (string? post-dig) (string=? scm-dig post-dig)))))
+                            (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                           (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                             (and (string? post-dig) (string=? scm-dig post-dig)))
+                                           (equal? (cas-resolve-external-lib-digests store (append ld-prelude ld-opts))
+                                                   ext-lib-digs))))
                         (when same-in?
                           (if (not ffi?)
                             (let (man (cas-publish-manifest! store base-k
@@ -1296,8 +1308,9 @@
                                      orig-c-dir: (path-directory (path-expand scm-path))
                                      lease: lease)))
                                  (out-ns   (or (cas-file-mtime-ns tmp-o) 0))
-                                 (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
-                                             (and (string? post-dig) (string=? scm-dig post-dig))))
+                                 (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                                (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                  (and (string? post-dig) (string=? scm-dig post-dig)))))
                                  (outs-spec (if (and tmp-bmir (file-exists? tmp-bmir))
                                               [(cons "mod.c" tmp-c)
                                                (cons "mod.o" tmp-o)
@@ -1375,9 +1388,24 @@
             (link-thunk extra-args)
             (link-thunk))
           (when (and key (file-exists? dest-bin))
-            (cas-publish-manifest! store key
-                                   [(cons (path-strip-directory dest-bin) dest-bin)]
-                                   meta: [kind: 'exe-bin mir-sidecars: (length sidecars)]
-                                   lease: lease
-                                   detect-drift?: refresh?))
+            ;; Pre/Post Torn-Commit Gate: verify inputs, external libs, and toolchain
+            ;; epoch did not change mid-link before publishing executable to shared CAS.
+            (let* ((post-sidecars (cas-c2m-sidecar-paths obj-paths))
+                   (post-inputs   (append obj-paths post-sidecars))
+                   (post-digs
+                    (let lp ((ps post-inputs :- List) (acc '() :- List))
+                      (if (null? ps)
+                        (reverse acc)
+                        (let (d (cas-file-sha256-memo (: (car ps) :string) store))
+                          (and d (lp (cdr ps) (cons d acc)))))))
+                   (post-ext      (cas-resolve-external-lib-digests store link-args))
+                   (post-epoch    (cas-toolchain-epoch (cas-store-root store) tc.abi-key)))
+              (when (and (fx= post-epoch tc-epoch)
+                         (equal? post-digs obj-digs)
+                         (equal? post-ext ext-lib-digs))
+                (cas-publish-manifest! store key
+                                       [(cons (path-strip-directory dest-bin) dest-bin)]
+                                       meta: [kind: 'exe-bin mir-sidecars: (length sidecars)]
+                                       lease: lease
+                                       detect-drift?: refresh?))))
           'built)))))
