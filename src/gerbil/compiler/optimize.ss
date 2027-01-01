@@ -5,7 +5,7 @@ prelude: "../core"
 package: gerbil/compiler
 namespace: gxc
 
-(import (only-in "../runtime/hash" hash->list hash-get hash-put!)
+(import (only-in "../runtime/hash" hash->list hash-get hash-length hash-put!)
         "../core/expander"
         "../expander"
         "base"
@@ -199,12 +199,15 @@ namespace: gxc
            (when (eqv? arity (fixed-entry-arity #'id rhs))
              (hash-put! entries name arity)))))
       (_ (void))))
-  (call-with-input-file path read-arities)
-  (and (fxpositive? (hash-length arities))
-       (parameterize ((current-expander-context ctx)
-                      (current-expander-phi 0))
-         (apply-module-proof-definitions (module-context-code ctx) visit: visit)
-         #t)))
+  (let (code (module-context-code ctx))
+    (and (stx-pair? code)
+         (begin
+           (call-with-input-file path read-arities)
+           (and (fxpositive? (hash-length arities))
+                (parameterize ((current-expander-context ctx)
+                               (current-expander-phi 0))
+                  (apply-module-proof-definitions code visit: visit)
+                  #t))))))
 
 (def (load-adjacent-ssxi! (provider :- :string) (id :- :symbol))
   (and (equal? (path-extension provider) ".ssi")
@@ -321,11 +324,14 @@ namespace: gxc
              ;; A projection can prove a rigid result on this path without
              ;; authorizing a rewrite. Key these proofs by the original call.
              (projections (make-hash-table-eq))
+             (changed-forms (make-hash-table-eq))
              (checked (infer-source-checks guarded rules generate-specializers? predicate-facts pass projections
-                        (arithmetic-proof-lowerer arithmetic))))
+                        (arithmetic-proof-lowerer arithmetic) changed-forms)))
         ;; The proof pass records live projection types on the checked tree.
         ;; Propagate them through local bindings before optimizing calls.
-        (when (&::type-iteration-changed? pass) (refine-types! checked calls writes))
+        (when (&::type-iteration-changed? pass)
+          (refine-types! checked calls writes
+            (and (fxpositive? (hash-length changed-forms)) changed-forms)))
         (apply-check-return-type guarded projections sources)
         (if generate-specializers?
           (optimize-arithmetic checked rules predicate-facts arithmetic)
