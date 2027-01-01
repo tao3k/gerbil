@@ -9,7 +9,8 @@
         (only-in :gerbil/compiler/driver
           source-build-outputs source-build-native-jobs
           execute-native-compile-job! preserve-dyld-command
-          replace-output-file remove-output-file)
+          replace-output-file remove-output-file
+          try-fast-module-build-dependencies)
         :gerbil/expander
         :std/sync/completion
         :std/list/list
@@ -1791,7 +1792,10 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
             (let* ((file (spec-file spec config))
                    (source? (module-source-file? file))
                    (inputs (if source? (spec-extra-inputs spec config) '()))
-                   (cached (and source? cas-ops (null? inputs)
+                   ;; If this coordinator process already expanded `file` in memory,
+                   ;; run in-process stale-source refresh rather than bypassing it.
+                   (in-memory? (and source? (hash-get __module-registry (path-normalize file)) #t))
+                   (cached (and source? (not in-memory?) cas-ops (null? inputs)
                                 ((vector-ref cas-ops 7) file))))
               (when (and source? (pair? inputs))
                 (hash-put! extra-inputs-by-file file inputs))
@@ -1801,12 +1805,26 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                            (ModuleDependencies (vector-ref cached 0)
                                                (vector-ref cached 1)
                                                (vector-ref cached 2))))
+               ((and source? (not in-memory?) (null? inputs)
+                     (parameterize ((current-compilation-target (settings-target config)))
+                       (try-fast-module-build-dependencies file 'gerbil/base)))
+                => (lambda (deps)
+                     (hash-put! modules file deps)
+                     (when cas-ops
+                       ((vector-ref cas-ops 8)
+                        file srcdir-abs libdir-abs (settings-prefix config) search-paths
+                        (ModuleDependencies-id deps)
+                        (ModuleDependencies-imports deps)
+                        (ModuleDependencies-files deps)
+                        #t))))
                ((and source? policy)
                 (collect! file))
                (else
                 (let (deps (if source?
                              (with-make-expander-prelude
-                               (lambda () (module-build-dependencies file checked)))
+                               (lambda ()
+                                 (parameterize ((current-expander-postpone-bodies? #t))
+                                   (module-build-dependencies file checked))))
                              (module-build-dependencies file checked)))
                   (hash-put! modules file deps)
                   (when source?
