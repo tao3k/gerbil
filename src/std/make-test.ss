@@ -10,11 +10,15 @@
           add-compile-job! execute-pending-compile-jobs!)
         (only-in :gerbil/compiler/driver
           ModuleDependencies-id ModuleDependencies-imports ModuleDependencies-files
-          module-build-dependencies module-dependencies->datum datum->module-dependencies
+          module-build-dependencies try-fast-module-build-dependencies
+          module-dependencies->datum datum->module-dependencies
           dependency-graph-modules)
         ./build-script
         ./make)
 (export make-test)
+
+(extern namespace: std/make +gsc-pool-rpc-script+ __parse-gsc-pool-args)
+(extern namespace: gxc fast-file-purity-info fast-ssi-purity-info)
 
 (def (test-build-lock)
   (call-with-temporary-directory "gerbil-make-lock-"
@@ -1039,6 +1043,261 @@ END
         (if saved-pool (setenv "GERBIL_MAKE_GSC_POOL" saved-pool) (setenv "GERBIL_MAKE_GSC_POOL"))
         (if saved-cas (setenv "GERBIL_CAS" saved-cas) (setenv "GERBIL_CAS")))))))
 
+;; Persistent gsc pool worker passes module-ref and linker-name inside options:
+;; so Gambit's compile-file compiles multiple native modules sequentially on one worker.
+(def (test-gsc-pool-compile-file)
+  (call-with-temporary-directory "gerbil-make-gsc-pool-"
+    (lambda (directory)
+      (def gsc (path-expand "~~bin/gsc"))
+      (def gxi (path-expand "~~bin/gxi"))
+      (def saved-pool (getenv "GERBIL_MAKE_GSC_POOL" #f))
+      (def saved-gsc  (getenv "GERBIL_GSC" #f))
+      (def saved-cas  (getenv "GERBIL_CAS" #f))
+      (def saved-lp   (load-path))
+      ;; 1. Verify argument parser extracts module-ref, linker-name, output, and flags.
+      (let* ((scm-a (path-expand "pool_a.scm" directory))
+             (out-a (path-expand "pool_a.o1" directory))
+             (scm-b (path-expand "pool_b.scm" directory))
+             (out-b (path-expand "pool_b.o1" directory))
+             (parsed (__parse-gsc-pool-args
+                      ["-target" "C"
+                       "-module-ref" "pool_a"
+                       "-linker-name" "pool_a.o1"
+                       "-o" out-a
+                       "-track-scheme"
+                       scm-a])))
+        (check (vector? parsed) => #t)
+        (check (vector-ref parsed 0) => scm-a)
+        (check (vector-ref parsed 1) => out-a)
+        (check (vector-ref parsed 2) => "pool_a")
+        (check (vector-ref parsed 3) => "pool_a.o1")
+        (check (vector-ref parsed 4) => '(track-scheme))
+        ;; 2. Directly exercise +gsc-pool-rpc-script+ on a real native gsc worker
+        ;; compiling two distinct modules sequentially on the same process.
+        (write-file-string scm-a "(define pool-a-val 17)\n")
+        (write-file-string scm-b "(define pool-b-val 25)\n")
+        (let (worker (open-process
+                      [path: gsc
+                       arguments: [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                   "-e" +gsc-pool-rpc-script+]
+                       stdin-redirection: #t
+                       stdout-redirection: #t
+                       stderr-redirection: #f]))
+          (try
+           (check (read worker) => 'ready)
+           (for-each
+             (lambda (spec)
+               (with ([scm out stem o1nm] spec)
+                 (write (vector directory scm out stem o1nm '() "" "" "") worker)
+                 (newline worker)
+                 (force-output worker)
+                 (check (read worker) => 'ok)
+                 (check (file-exists? out) => #t)))
+             [[scm-a out-a "pool_a" "pool_a.o1"]
+              [scm-b out-b "pool_b" "pool_b.o1"]])
+           (finally
+            (with-catch void (lambda () (close-output-port worker)))
+            (with-catch void (lambda () (process-status worker)))
+            (with-catch void (lambda () (close-port worker))))))
+        ;; Load both pooled .o1 objects in a fresh gxi to verify valid linker-name / module-ref.
+        (let (proc (open-process
+                    [path: gxi
+                     arguments: ["-e" (object->string `(load ,out-a))
+                                 "-e" (object->string `(load ,out-b))
+                                 "-e" "(write (+ pool-a-val pool-b-val))"]
+                     stderr-redirection: #f]))
+          (try
+           (let (res (read proc))
+             (check (process-status proc) => 0)
+             (check res => 42))
+           (finally (close-port proc)))))
+      ;; 3. End-to-end parallel make with gsc pool enabled and native gsc binary.
+      (let* ((srcdir (path-expand "src" directory))
+             (libdir (path-expand "lib" directory))
+             (bindir (path-expand "bin" directory))
+             (prefix (path-strip-directory directory)))
+        (create-directory* srcdir)
+        (try
+         (setenv "GERBIL_MAKE_GSC_POOL" "1")
+         (setenv "GERBIL_GSC")
+         (setenv "GERBIL_CAS" "off")
+         (call-with-output-file (path-expand "gerbil.pkg" srcdir)
+           (cut write [package: (make-symbol prefix) prelude: ':gerbil/base] <>))
+         (write-file-string (path-expand "base.ss" srcdir)
+           "(export base-val)\n(def base-val 20)\n")
+         (write-file-string (path-expand "top.ss" srcdir)
+           "(import ./base)\n(export answer)\n(def answer (+ base-val 22))\n")
+         (with-output-to-string
+           (lambda ()
+             (make '("base" "top")
+                   srcdir: srcdir libdir: libdir bindir: bindir
+                   parallelize: 2)))
+         (check (compiled-answer libdir (make-symbol ":" prefix "/top")) => 42)
+         (finally
+          (if saved-pool (setenv "GERBIL_MAKE_GSC_POOL" saved-pool) (setenv "GERBIL_MAKE_GSC_POOL"))
+          (if saved-gsc  (setenv "GERBIL_GSC" saved-gsc) (setenv "GERBIL_GSC"))
+          (if saved-cas  (setenv "GERBIL_CAS" saved-cas) (setenv "GERBIL_CAS"))
+          (set-load-path! saved-lp))))
+      directory)))
+
+;; Fast syntactic dependency discovery, per-macro purity classification, soundness
+;; against expression-position/namespaced impure macros, and .ssi certification round-trips.
+(def (test-fast-dependency-purity)
+  (call-with-temporary-directory "gerbil-fast-purity-"
+    (lambda (directory)
+      (def srcdir (path-expand "src" directory))
+      (def libdir (path-expand "lib" directory))
+      (def bindir (path-expand "bin" directory))
+      (def prefix (path-strip-directory directory))
+      (def saved-lp (load-path))
+      (def (wfile rel text)
+        (let (p (path-expand rel srcdir))
+          (create-directory* (path-directory p))
+          (write-file-string p text)
+          p))
+      (create-directory* srcdir)
+      (try
+       (set-load-path! (cons srcdir (cons libdir saved-lp)))
+       (call-with-output-file (path-expand "gerbil.pkg" srcdir)
+         (cut write [package: (make-symbol prefix) prelude: ':gerbil/base] <>))
+       (wfile "data.txt" "hello-data")
+       (wfile "evil.txt" "(def x 1)")
+
+       ;; 1. Relative "./sub/leaf.ss" path normalization (never "<pkg>/./sub/leaf").
+       (let ((leaf (wfile "sub/leaf.ss" "(export leaf-v)\n(def leaf-v 7)\n"))
+             (user (wfile "rel_user.ss" "(import \"./sub/leaf.ss\")\n(export answer)\n(def answer leaf-v)\n")))
+         (let ((fast (try-fast-module-build-dependencies user #f))
+               (full (module-build-dependencies user)))
+           (check (and fast #t) => #t)
+           (check (module-dependencies->datum fast) => (module-dependencies->datum full))
+           (check (and (memq (make-symbol prefix "/sub/leaf") (ModuleDependencies-imports fast)) #t) => #t)
+           (check (fast-file-purity-info leaf #t) => 'pure)))
+
+       ;; 2. Expression-position impure macro & namespace-prefixed gx#core-add-input-file! soundness.
+       (let ((expr-reader
+              (wfile "expr_reader.ss" #<<END
+(export read-expr-file)
+(defsyntax (read-expr-file stx)
+  (syntax-case stx ()
+    ((_ file)
+     (let (p (gx#core-resolve-path (syntax->datum #'file) (stx-source stx)))
+       (gx#core-add-input-file! p)
+       (with-syntax ((txt (read-file-string p)))
+         #'(quote txt))))))
+END
+              ))
+             (expr-caller
+              (wfile "expr_caller.ss"
+                "(import ./expr_reader)\n(export val)\n(def val (read-expr-file \"data.txt\"))\n")))
+         ;; Strictly string/path input reader => input-macros, whole-file => impure.
+         (check (fast-file-purity-info expr-reader #f) => '(input-macros read-expr-file))
+         (check (fast-file-purity-info expr-reader #t) => 'impure)
+         ;; Expression-position invocation MUST disqualify fast discovery so data.txt is recorded.
+         (check (try-fast-module-build-dependencies expr-caller #f) => #f)
+         (check (map path-normalize (ModuleDependencies-files (module-build-dependencies expr-caller)))
+                => (list (path-normalize (path-expand "data.txt" srcdir)))))
+
+       ;; 3. Data-input-only top-level call (like C-include-file) + nested local defrule does NOT
+       ;; poison downstream importers, while AST-constructing (read) macro stays meta-impure.
+       (let ((pure-helper
+              (wfile "pure_helper.ss" #<<END
+(export wrap-def)
+(defrule (wrap-def name body ...)
+  (def (name) body ...))
+END
+              ))
+             (input-provider
+              (wfile "input_provider.ss" #<<END
+(import ./expr_reader ./pure_helper)
+(export #t)
+(def __embedded (read-expr-file "data.txt"))
+(wrap-def use-it
+  (let ()
+    (defrule (local-r) __embedded)
+    (local-r)))
+END
+              ))
+             (downstream
+              (wfile "downstream.ss" #<<END
+(import ./input_provider)
+(export out)
+(def out (use-it))
+END
+              ))
+             (meta-impure
+              (wfile "meta_impure.ss" #<<END
+(export load-ast)
+(defsyntax (load-ast stx)
+  (syntax-case stx ()
+    ((_ file)
+     (let (p (gx#core-resolve-path (syntax->datum #'file) (stx-source stx)))
+       (gx#core-add-input-file! p)
+       (with-syntax ((frm (call-with-input-file p read)))
+         #'frm)))))
+END
+              ))
+             (meta-caller
+              (wfile "meta_caller.ss"
+                "(import ./meta_impure)\n(export #t)\n(load-ast \"evil.txt\")\n")))
+         (check (fast-file-purity-info pure-helper #t) => 'pure)
+         (check (try-fast-module-build-dependencies input-provider #f) => #f)
+         (check (fast-file-purity-info input-provider #f) => 'pure)
+         (check (and (try-fast-module-build-dependencies downstream #f) #t) => #t)
+         (check (module-dependencies->datum (try-fast-module-build-dependencies downstream #f))
+                => (module-dependencies->datum (module-build-dependencies downstream)))
+         (check (fast-file-purity-info meta-impure #f) => '(impure-macros load-ast))
+         (check (fast-file-purity-info meta-caller #f) => 'impure))
+
+       ;; 4. Closed-export non-poisoning, only-in narrowing, begin-foreign non-shadowing, defstruct accessors.
+       (let ((mixed
+              (wfile "mixed.ss" #<<END
+(export pure-id bad-read)
+(defrule (pure-id x) x)
+(defsyntax (bad-read stx)
+  (syntax-case stx ()
+    ((_ f)
+     (let (p (gx#core-resolve-path (syntax->datum #'f) (stx-source stx)))
+       (with-syntax ((v (call-with-input-file p read)))
+         #'(quote v))))))
+END
+              ))
+             (only-user
+              (wfile "only_user.ss" #<<END
+(import (only-in ./mixed pure-id))
+(export v)
+(def v (pure-id 99))
+END
+              ))
+             (closed-user
+              (wfile "closed_user.ss" #<<END
+(import ./mixed)
+(export Box make-Box Box? Box-val)
+(begin-foreign
+  (include "~~lib/_gambit#.scm"))
+(defstruct Box (val))
+(defrule (private-helper x) x)
+(def _ignored (bad-read "evil.txt"))
+END
+              )))
+         (check (fast-file-purity-info mixed #f) => '(impure-macros bad-read))
+         (check (and (try-fast-module-build-dependencies only-user #f) #t) => #t)
+         (check (try-fast-module-build-dependencies closed-user #f) => #f)
+         (check (fast-file-purity-info closed-user #f) => 'pure))
+
+       ;; 5. .ssi certification round-trip: dependency-pure-all & dependency-pure-except-inputs.
+       (with-output-to-string
+         (lambda ()
+           (make '("pure_helper" "expr_reader")
+                 srcdir: srcdir libdir: libdir bindir: bindir parallelize: 0)))
+       (let ((pure-ssi  (path-expand (string-append prefix "/pure_helper.ssi") libdir))
+             (input-ssi (path-expand (string-append prefix "/expr_reader.ssi") libdir)))
+         (check (fast-ssi-purity-info pure-ssi #f (make-hash-table)) => 'pure)
+         (check (fast-ssi-purity-info pure-ssi #t (make-hash-table)) => 'pure)
+         (check (fast-ssi-purity-info input-ssi #f (make-hash-table)) => '(input-macros read-expr-file))
+         (check (fast-ssi-purity-info input-ssi #t (make-hash-table)) => 'impure))
+       (finally (set-load-path! saved-lp)))
+      directory)))
+
 (def make-test
   (test-suite "test :std/make"
     (test-case "defbuild-script needs no source import from its caller"
@@ -1139,4 +1398,8 @@ END
     (test-case "scheduler prioritizes critical path, fans out provider native jobs, and bounds concurrency"
       (test-process-scheduler))
     (test-case "gsc pool compiles phased temp .o1 with canonical linker-name and loads cleanly"
-      (test-gsc-pool-canonical-o1))))
+      (test-gsc-pool-canonical-o1))
+    (test-case "persistent gsc pool passes module-ref and linker-name via options:"
+      (test-gsc-pool-compile-file))
+    (test-case "fast syntactic dependency discovery purity, soundness, and .ssi certification"
+      (test-fast-dependency-purity))))
