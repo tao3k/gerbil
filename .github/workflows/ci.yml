@@ -13,7 +13,6 @@ jobs:
     env:
       GERBIL_CI_PREFIX: /opt/gerbil
       GERBIL_CAS: "on"
-      GERBIL_CAS_DIR: ${{ runner.temp }}/gerbil-cas
     strategy:
       fail-fast: false  # if one fails, do not cancel the other
       matrix:
@@ -45,6 +44,7 @@ jobs:
             echo "CC=clang"
             echo "CXX=clang++"
             echo "GERBIL_GCC=clang"
+            echo "GERBIL_CAS_DIR=$RUNNER_TEMP/gerbil-cas"
             echo "GERBIL_BUILD_CORES=$(nproc)"
           } >> "$GITHUB_ENV"
       - name: Install Darwin dependencies
@@ -67,6 +67,7 @@ jobs:
             echo "SDKROOT=$(xcrun --show-sdk-path)"
             echo "GERBIL_BUILD_CORES=$(sysctl -n hw.ncpu)"
             echo "GERBIL_CI_PREFIX=$RUNNER_TEMP/gerbil"
+            echo "GERBIL_CAS_DIR=$RUNNER_TEMP/gerbil-cas"
             echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig"
           } >> "$GITHUB_ENV"
       - name: Configure Gerbil
