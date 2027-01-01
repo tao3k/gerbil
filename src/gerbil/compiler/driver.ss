@@ -409,78 +409,101 @@ namespace: gxc
                   (lp (fx1+ i)))))))
     (else #f)))
 
-(def (fast-ssi-dependency-pure? (path : :string) visiting)
-  => :boolean
+(def (fast-ssi-purity-info (path : :string) visiting)
   (let (forms (fast-read-source-forms path))
-    (and forms
-         (let lp ((rest forms))
-           (match rest
-             ([(or prelude: package: namespace:) _ . tail]
-              (lp tail))
-             (else
-              (if (ormap (lambda (f)
-                           (equal? f '(%#declare (dependency-pure))))
-                         rest)
-                #t
-                ;; Existing .ssi without explicit certification: pure iff it
-                ;; defines zero macros / syntax sections and every imported
-                ;; module is pure.
-                (let ((impure? #f)
-                      (imports []))
-                  (def (scan f)
-                    (unless impure?
-                      (when (pair? f)
-                        (case (car f)
-                          ((%#begin)
-                           (for-each scan (cdr f)))
-                          ((%#define-syntax)
-                           (set! impure? #t))
-                          ((%#begin-syntax)
-                           (unless (fast-ssi-types-load-form? f)
-                             (set! impure? #t)))
-                          ((%#import)
-                           (let ilp ((xs (cdr f)))
-                             (when (pair? xs)
-                               (let (x (car xs))
-                                 (cond
-                                  ((symbol? x)
-                                   (let (s (symbol->string x))
-                                     (when (and (fx> (string-length s) 1)
-                                                (eq? (string-ref s 0) #\:))
-                                       (set! imports
-                                         (cons (string->symbol (substring s 1 (string-length s)))
-                                               imports)))))
-                                  ((and (pair? x) (eq? (car x) 'phi:) (pair? (cdr x)))
-                                   (ilp (cddr x)))
-                                  ((and (pair? x) (eq? (car x) 'in:) (pair? (cdr x)) (symbol? (cadr x)))
-                                   (ilp (list (cadr x))))))
-                               (ilp (cdr xs)))))
-                          (else (void))))))
-                  (for-each scan rest)
-                  (and (not impure?)
-                       (andmap (lambda (dep) (fast-module-dependency-pure? dep #f visiting))
-                               imports)
-                       #t)))))))))
+    (if (not forms)
+      'impure
+      (let lp ((rest forms))
+        (match rest
+          ([(or prelude: package: namespace:) _ . tail]
+           (lp tail))
+          (else
+           (let (cert
+                 (let clp ((fs rest))
+                   (match fs
+                     ([['%#declare ['dependency-pure]] . _] 'pure)
+                     ([['%#declare ['dependency-pure-except . syms]] . _]
+                      (if (and (list? syms) (andmap symbol? syms))
+                        (if (null? syms) 'pure (cons 'impure-macros syms))
+                        'impure))
+                     ([_ . tail] (clp tail))
+                     (else #f))))
+             (or cert
+                 ;; Existing .ssi without explicit certification: pure iff it
+                 ;; defines zero macros / syntax sections and every re-exported
+                 ;; or imported module has no impure macros.
+                 (let ((impure? #f)
+                       (imports []))
+                   (def (scan f)
+                     (unless impure?
+                       (when (pair? f)
+                         (case (car f)
+                           ((%#begin)
+                            (for-each scan (cdr f)))
+                           ((%#define-syntax)
+                            (set! impure? #t))
+                           ((%#begin-syntax)
+                            (unless (fast-ssi-types-load-form? f)
+                              (set! impure? #t)))
+                           ((%#import)
+                            (let ilp ((xs (cdr f)))
+                              (when (pair? xs)
+                                (let (x (car xs))
+                                  (cond
+                                   ((symbol? x)
+                                    (let (s (symbol->string x))
+                                      (when (and (fx> (string-length s) 1)
+                                                 (eq? (string-ref s 0) #\:))
+                                        (set! imports
+                                          (cons (string->symbol (substring s 1 (string-length s)))
+                                                imports)))))
+                                   ((and (pair? x) (eq? (car x) 'phi:) (pair? (cdr x)))
+                                    (ilp (cddr x)))
+                                   ((and (pair? x) (eq? (car x) 'in:) (pair? (cdr x)) (symbol? (cadr x)))
+                                    (ilp (list (cadr x))))))
+                                (ilp (cdr xs)))))
+                           (else (void))))))
+                   (for-each scan rest)
+                   (if impure?
+                     'impure
+                     (let ((bad (make-hash-table-eq))
+                           (failed? #f))
+                       (for-each
+                         (lambda (dep)
+                           (unless failed?
+                             (let (info (fast-module-purity-info dep #f visiting))
+                               (cond
+                                ((eq? info 'pure) (void))
+                                ((and (pair? info) (eq? (car info) 'impure-macros))
+                                 (for-each (lambda (s) (hash-put! bad s #t)) (cdr info)))
+                                (else (set! failed? #t))))))
+                         imports)
+                       (cond
+                        (failed? 'impure)
+                        ((fxzero? (hash-length bad)) 'pure)
+                        (else (cons 'impure-macros (hash-keys bad)))))))))))))))
 
-;; Verify whether a source module (.ss/.sld) is transitively dependency-pure.
-;; When whole-file? is #t (the module is imported for-syntax by a macro provider),
-;; all forms in the file are scanned because its runtime functions are callable at
-;; expansion time; otherwise only exported macros and re-exported modules matter.
-(def (fast-file-dependency-pure? (path : :string) (whole-file? : :boolean := #f) (visiting : HashTable := (make-hash-table)))
-  => :boolean
+;; Compute per-macro dependency purity for a source module (.ss/.sld).
+;; Returns:
+;;   'pure                       -- every exported macro is dependency-pure
+;;   ('impure-macros sym ...)    -- only the listed macros may introduce deps/read files
+;;   'impure                     -- module cannot be statically verified
+;; When whole-file? is #t (imported for-syntax by a macro provider), all forms in
+;; the file are checked because runtime definitions are callable at expansion time.
+(def (fast-file-purity-info (path : :string) (whole-file? : :boolean := #f) (visiting : HashTable := (make-hash-table)))
   (let* ((npath (path-normalize path))
          (ckey (if whole-file? (cons 'all npath) npath))
          (stat (fast-file-stat-key npath))
          (cached (and stat (hash-get +fast-deps-purity-cache+ ckey))))
     (cond
      ((and cached (equal? (car cached) stat))
-      (and (cdr cached) #t))
-     ((hash-key? visiting ckey) #f)
+      (cdr cached))
+     ((hash-key? visiting ckey) 'impure)
      (else
       (hash-put! visiting ckey #t)
       (let (res
-            (and (let/cc bail
-              (def (fail!) (bail #f))
+            (let/cc bail
+              (def (fail!) (bail 'impure))
               (let (forms (fast-read-source-forms npath))
                 (unless forms (fail!))
                 (let lp ((rest forms) (raw-pre #f))
@@ -500,13 +523,18 @@ namespace: gxc
                        (unless (and mod-id-str (memq pre '(gerbil/base gerbil/core)))
                          (fail!))
                        (let ((local-mods (make-hash-table-eq))
+                             (local-mod-bodies (make-hash-table-eq))
                              (local-defs (make-hash-table-eq))
                              (normal-imports (make-hash-table-eq))
                              (syntax-imports (make-hash-table-eq))
                              (reexported-imports (make-hash-table-eq))
                              (exported-syms [])
-                             (defines-macro? #f)
-                             (reexports-unknown? #f))
+                             (export-all? #f)
+                             (reexports-unknown? #f)
+                             (has-renamed-import? #f)
+                             (has-bare-import? #f)
+                             (macro-defs [])
+                             (impure-macros (make-hash-table-eq)))
                          (def (resolve-rel-sym (spath : :string))
                            (let rlp ((s spath) (mpath mod-id-str))
                              (cond
@@ -527,7 +555,7 @@ namespace: gxc
                                         (string->symbol
                                          (string-append (substring mpath 0 idx) "/" clean))))
                                   (else (string->symbol clean))))))))
-                         (def (resolve-mod-spec spec cur-file)
+                         (def (resolve-mod-spec spec cur-file (allow-bare? #t))
                            (cond
                             ((symbol? spec)
                              (if (hash-key? local-mods spec)
@@ -538,6 +566,12 @@ namespace: gxc
                                    (string->symbol (fast-strip-module-ext (substring s 1 (string-length s)))))
                                   ((or (string-prefix? "./" s) (string-prefix? "../" s))
                                    (resolve-rel-sym s))
+                                  (allow-bare?
+                                   ;; Bare symbol not defined as a local submodule: prelude
+                                   ;; submodule (e.g. from :gerbil/core) or submodule exported
+                                   ;; by an already-imported module.
+                                   (set! has-bare-import? #t)
+                                   #f)
                                   (else (fail!))))))
                             ((string? spec)
                              (let (target (with-catch (lambda (_) #f)
@@ -555,12 +589,23 @@ namespace: gxc
                          (def (parse-imp spec cur-file stx?)
                            (cond
                             ((or (symbol? spec) (string? spec))
-                             (alet (sym (resolve-mod-spec spec cur-file))
+                             (when (and stx? (symbol? spec) (hash-key? local-mod-bodies spec))
+                               (for-each
+                                 (lambda (mf)
+                                   (unless (and (pair? mf) (memq (car mf) '(import export)))
+                                     (when (fast-tree-has-sym? mf +fast-deps-impure-macro-syms+ #t)
+                                       (fail!))))
+                                 (hash-ref local-mod-bodies spec)))
+                             (alet (sym (resolve-mod-spec spec cur-file (not stx?)))
                                (record-imp! sym stx?)))
                             ((pair? spec)
                              (case (car spec)
-                               ((only-in except-in prefix-in rename-in)
+                               ((only-in except-in)
                                 (unless (and (list? spec) (pair? (cdr spec))) (fail!))
+                                (parse-imp (cadr spec) cur-file stx?))
+                               ((prefix-in rename-in)
+                                (unless (and (list? spec) (pair? (cdr spec))) (fail!))
+                                (set! has-renamed-import? #t)
                                 (parse-imp (cadr spec) cur-file stx?))
                                ((for-syntax)
                                 (unless (list? (cdr spec)) (fail!))
@@ -591,7 +636,8 @@ namespace: gxc
                             (else (fail!))))
                          (def (parse-exp spec cur-file)
                            (cond
-                            ((eq? spec #t) (void))
+                            ((eq? spec #t)
+                             (set! export-all? #t))
                             ((symbol? spec)
                              (set! exported-syms (cons spec exported-syms)))
                             ((pair? spec)
@@ -600,9 +646,18 @@ namespace: gxc
                                  ((import:)
                                   (for-each
                                     (lambda (m)
-                                      (alet (sym (resolve-mod-spec m cur-file))
-                                        (when (not (eq? sym mod-id))
-                                          (hash-put! reexported-imports sym #t))))
+                                      (cond
+                                       ((and (symbol? m) (hash-key? local-mods m)) (void))
+                                       ((and (symbol? m)
+                                             (let (s (symbol->string m))
+                                               (not (or (and (fx> (string-length s) 1) (eq? (string-ref s 0) #\:))
+                                                        (string-prefix? "./" s)
+                                                        (string-prefix? "../" s)))))
+                                        (set! reexports-unknown? #t))
+                                       (else
+                                        (alet (sym (resolve-mod-spec m cur-file #f))
+                                          (when (not (eq? sym mod-id))
+                                            (hash-put! reexported-imports sym #t))))))
                                     (cdr spec)))
                                  ((phi:)
                                   (when (and (pair? (cdr spec)) (fixnum? (cadr spec)))
@@ -613,26 +668,26 @@ namespace: gxc
                                   (when (pair? (cdr spec))
                                     (parse-exp (cadr spec) cur-file)))
                                  ((struct-out class-out interface-out)
-                                  (for-each
-                                    (lambda (s)
-                                      (when (symbol? s)
-                                        (set! exported-syms (cons s exported-syms))))
-                                    (cdr spec)))
+                                  ;; Struct/class/interface descriptors are type records, never arbitrary
+                                  ;; imported macros.
+                                  (void))
                                  (else
                                   (set! reexports-unknown? #t)))))
                             (else
                              (set! reexports-unknown? #t))))
-                         (def (record-def-name! form)
+                         (def (extract-target-sym form)
                            (match form
                              ([_ target . _]
-                              (let (nm (cond ((symbol? target) target)
-                                             ((and (pair? target) (symbol? (car target))) (car target))
-                                             (else #f)))
-                                (when nm
-                                  (when (hash-key? +fast-deps-shadow-syms+ nm)
-                                    (fail!))
-                                  (hash-put! local-defs nm #t))))
-                             (else (void))))
+                              (cond
+                               ((symbol? target) target)
+                               ((and (pair? target) (symbol? (car target))) (car target))
+                               (else #f)))
+                             (else #f)))
+                         (def (record-def-name! form)
+                           (alet (nm (extract-target-sym form))
+                             (when (hash-key? +fast-deps-shadow-syms+ nm)
+                               (fail!))
+                             (hash-put! local-defs nm #t)))
                          (def (scan-forms! fs cur-file seen-inc)
                            (for-each
                              (lambda (form)
@@ -653,9 +708,14 @@ namespace: gxc
                                      (match form
                                        (['module (? symbol? mname) . mbody]
                                         (hash-put! local-mods mname #t)
+                                        (hash-put! local-mod-bodies mname mbody)
                                         (hash-put! local-defs mname #t)
                                         (scan-forms! mbody cur-file seen-inc))
                                        (else (fail!))))
+                                    ((eq? hd 'require)
+                                     ;; Static compile-time target/feature assertion.
+                                     (when (fast-tree-has-sym? (cdr form) +fast-deps-impure-macro-syms+ #t)
+                                       (fail!)))
                                     ((eq? hd 'cond-expand)
                                      (for-each
                                        (lambda (clause)
@@ -674,20 +734,33 @@ namespace: gxc
                                             (unless iforms (fail!))
                                             (scan-forms! iforms rpath (cons rpath seen-inc)))))
                                        (else (fail!))))
-                                    ((or (eq? hd 'begin-syntax)
-                                         (hash-key? +fast-deps-macro-definers+ hd))
-                                     (set! defines-macro? #t)
-                                     (when (memq hd '(defsyntax-for-import defsyntax-for-export defsyntax-for-import-export))
-                                       (fail!))
-                                     (record-def-name! form)
+                                    ((eq? hd 'begin-syntax)
+                                     ;; Shared syntax-phase helpers can be called by any macro in this module.
                                      (when (fast-tree-has-sym? (cdr form) +fast-deps-impure-macro-syms+ #t)
                                        (fail!)))
+                                    ((hash-key? +fast-deps-macro-definers+ hd)
+                                     (when (memq hd '(defsyntax-for-import defsyntax-for-export defsyntax-for-import-export))
+                                       (fail!))
+                                     (let (nm (extract-target-sym form))
+                                       (unless nm (fail!))
+                                       (when (hash-key? +fast-deps-shadow-syms+ nm)
+                                         (fail!))
+                                       (hash-put! local-defs nm #t)
+                                       (set! macro-defs (cons (cons nm (cdr form)) macro-defs))
+                                       (when (fast-tree-has-sym? (cdr form) +fast-deps-impure-macro-syms+ #t)
+                                         (if whole-file?
+                                           (fail!)
+                                           (hash-put! impure-macros nm #t)))))
                                     ((hash-key? +fast-deps-core-forms+ hd)
                                      (record-def-name! form)
                                      (when (and whole-file?
                                                 (fast-tree-has-sym? (cdr form) +fast-deps-impure-macro-syms+ #t))
                                        (fail!)))
                                     (else
+                                     ;; Record target name of declarative top-level macros (e.g. defstruct-like)
+                                     ;; so explicit (export Name) does not force unknown-reexport fallback.
+                                     (alet (nm (extract-target-sym form))
+                                       (hash-put! local-defs nm #t))
                                      (when (fast-tree-has-sym? (cdr form) +fast-deps-unsafe-arg-syms+ #f)
                                        (fail!))
                                      (when (and whole-file?
@@ -701,61 +774,111 @@ namespace: gxc
                                (unless (hash-key? local-defs sym)
                                  (set! reexports-unknown? #t)))
                              exported-syms))
-                         ;; Check transitive imports:
-                         ;; - If whole-file?, defines-macro?, or unknown re-exports: check all imports.
-                         ;; - Otherwise (pure runtime module): only check explicitly re-exported modules.
-                         (cond
-                          ((or whole-file? defines-macro? reexports-unknown?)
+                         ;; Check for-syntax imports (must be whole-file pure when macros or whole-file? exist).
+                         (when (or whole-file? (pair? macro-defs))
                            (for-each
                              (lambda (dep)
-                               (unless (fast-module-dependency-pure? dep #f visiting)
-                                 (fail!)))
-                             (hash-keys normal-imports))
-                           (for-each
-                             (lambda (dep)
-                               (unless (fast-module-dependency-pure? dep #t visiting)
+                               (unless (eq? (fast-module-purity-info dep #t visiting) 'pure)
                                  (fail!)))
                              (hash-keys syntax-imports)))
-                          (else
-                           (for-each
-                             (lambda (dep)
-                               (unless (fast-module-dependency-pure? dep #f visiting)
-                                 (fail!)))
-                             (hash-keys reexported-imports))))
-                         #t)))))))
-                 #t))
+                         ;; Merge re-exported modules' impure macros.
+                         (for-each
+                           (lambda (dep)
+                             (let (info (fast-module-purity-info dep #f visiting))
+                               (cond
+                                ((eq? info 'pure) (void))
+                                ((and (not whole-file?) (pair? info) (eq? (car info) 'impure-macros))
+                                 (for-each (lambda (s) (hash-put! impure-macros s #t)) (cdr info)))
+                                (else (fail!)))))
+                           (hash-keys reexported-imports))
+                         ;; Check normal imports when whole-file?, macros defined, or unknown re-exports exist.
+                         (when (or whole-file? (pair? macro-defs) reexports-unknown?)
+                           (let ((imported-bad (make-hash-table-eq)))
+                             (for-each
+                               (lambda (dep)
+                                 (let (info (fast-module-purity-info dep #f visiting))
+                                   (cond
+                                    ((eq? info 'pure) (void))
+                                    ((and (not whole-file?) (not has-bare-import?)
+                                          (pair? info) (eq? (car info) 'impure-macros))
+                                     (if (or has-renamed-import? reexports-unknown?)
+                                       (for-each (lambda (s) (hash-put! impure-macros s #t)) (cdr info))
+                                       (for-each (lambda (s) (hash-put! imported-bad s #t)) (cdr info))))
+                                    (else (fail!)))))
+                               (hash-keys normal-imports))
+                             ;; If any local macro references an imported impure macro, mark it impure.
+                             (when (fx> (hash-length imported-bad) 0)
+                               (for-each
+                                 (lambda (mdef)
+                                   (when (fast-tree-has-sym? (cdr mdef) imported-bad #f)
+                                     (hash-put! impure-macros (car mdef) #t)))
+                                 macro-defs))))
+                         ;; Fixed-point propagation: any local macro calling an impure local macro is impure.
+                         (when (and (pair? macro-defs) (fx> (hash-length impure-macros) 0))
+                           (let flp ()
+                             (let (changed? #f)
+                               (for-each
+                                 (lambda (mdef)
+                                   (let (nm (car mdef))
+                                     (unless (hash-key? impure-macros nm)
+                                       (when (fast-tree-has-sym? (cdr mdef) impure-macros #f)
+                                         (hash-put! impure-macros nm #t)
+                                         (set! changed? #t)))))
+                                 macro-defs)
+                               (when changed? (flp)))))
+                         ;; Filter impure-macros to symbols that may be exported.
+                         (let (exp-set (and (not export-all?) (not reexports-unknown?)
+                                            (let (t (make-hash-table-eq))
+                                              (for-each (lambda (s) (hash-put! t s #t)) exported-syms)
+                                              t)))
+                           (let (out (if exp-set
+                                       (filter (lambda (s) (hash-key? exp-set s))
+                                               (hash-keys impure-macros))
+                                       (hash-keys impure-macros)))
+                             (cond
+                              ((null? out) 'pure)
+                              (whole-file? 'impure)
+                              (else (cons 'impure-macros out)))))))))))))
         (hash-remove! visiting ckey)
         (when stat
           (hash-put! +fast-deps-purity-cache+ ckey (cons stat res)))
         res)))))
 
-(def (fast-module-dependency-pure? (mod-sym : :symbol) (whole-file? : :boolean := #f) (visiting : HashTable := (make-hash-table)))
-  => :boolean
+(def (fast-module-purity-info (mod-sym : :symbol) (whole-file? : :boolean := #f) (visiting : HashTable := (make-hash-table)))
   (cond
-   ((fast-builtin-core-module? mod-sym) #t)
+   ((fast-builtin-core-module? mod-sym) 'pure)
    ((fast-resolve-module-file mod-sym)
     => (lambda (p)
          (let (ext (path-extension p))
            (cond
             ((or (equal? ext ".ss") (equal? ext ".sld"))
-             (fast-file-dependency-pure? p whole-file? visiting))
+             (fast-file-purity-info p whole-file? visiting))
             ((equal? ext ".ssi")
-             (and (not whole-file?)
-                  (let* ((stat (fast-file-stat-key p))
-                         (cached (and stat (hash-get +fast-deps-purity-cache+ p))))
-                    (cond
-                     ((and cached (equal? (car cached) stat))
-                      (and (cdr cached) #t))
-                     ((hash-key? visiting p) #f)
-                     (else
-                      (hash-put! visiting p #t)
-                      (let (r (fast-ssi-dependency-pure? p visiting))
-                        (hash-remove! visiting p)
-                        (when stat
-                          (hash-put! +fast-deps-purity-cache+ p (cons stat r)))
-                        r))))))
-            (else #f)))))
-   (else #f)))
+             (if whole-file?
+               'impure
+               (let* ((stat (fast-file-stat-key p))
+                      (cached (and stat (hash-get +fast-deps-purity-cache+ p))))
+                 (cond
+                  ((and cached (equal? (car cached) stat))
+                   (cdr cached))
+                  ((hash-key? visiting p) 'impure)
+                  (else
+                   (hash-put! visiting p #t)
+                   (let (r (fast-ssi-purity-info p visiting))
+                     (hash-remove! visiting p)
+                     (when stat
+                       (hash-put! +fast-deps-purity-cache+ p (cons stat r)))
+                     r))))))
+            (else 'impure)))))
+   (else 'impure)))
+
+(def (fast-file-dependency-pure? (path : :string) (whole-file? : :boolean := #f) (visiting : HashTable := (make-hash-table)))
+  => :boolean
+  (eq? (fast-file-purity-info path whole-file? visiting) 'pure))
+
+(def (fast-module-dependency-pure? (mod-sym : :symbol) (whole-file? : :boolean := #f) (visiting : HashTable := (make-hash-table)))
+  => :boolean
+  (eq? (fast-module-purity-info mod-sym whole-file? visiting) 'pure))
 
 ;; Read raw S-expression forms without allocating AST/source-location wrappers.
 (def (fast-read-source-forms (path : :string))
@@ -970,11 +1093,16 @@ namespace: gxc
                           (record-import! tid))))
                      ((pair? spec)
                       (case (car spec)
-                        ((only-in except-in prefix-in)
+                        ((only-in except-in)
                          (unless (and (list? spec) (pair? (cdr spec))) (bail!))
+                         (parse-import-spec (cadr spec) cur-file))
+                        ((prefix-in)
+                         (unless (and (list? spec) (pair? (cdr spec))) (bail!))
+                         (set! has-renamed-import? #t)
                          (parse-import-spec (cadr spec) cur-file))
                         ((rename-in)
                          (unless (and (list? spec) (pair? (cdr spec))) (bail!))
+                         (set! has-renamed-import? #t)
                          (for-each
                            (lambda (pair)
                              (when (and (pair? pair) (pair? (cdr pair))
@@ -1043,8 +1171,19 @@ namespace: gxc
                         (else (bail!))))
                       (else (bail!))))
 
-                  ;; Pass 1: collect local submodules & local macro definitions across
-                  ;; top-level forms (recursing into begin, module, include, cond-expand).
+                  ;; Pass 1: collect local submodules, local macros & local runtime
+                  ;; definitions across top-level forms.
+                  (def local-runtime-defs (make-hash-table-eq))
+                  (def has-renamed-import? #f)
+                  (def (record-runtime-def! form)
+                    (match form
+                      ([_ target . _]
+                       (cond
+                        ((symbol? target) (hash-put! local-runtime-defs target #t))
+                        ((and (pair? target) (symbol? (car target)))
+                         (hash-put! local-runtime-defs (car target) #t))
+                        (else (void))))
+                      (else (void))))
                   (def (scan-locals! forms cur-file seen-inc)
                     (for-each
                       (lambda (form)
@@ -1076,11 +1215,13 @@ namespace: gxc
                                      (scan-locals! iforms rpath (cons rpath seen-inc)))))
                                 (else (bail!))))
                              ((hash-key? +fast-deps-macro-definers+ hd)
-                              (record-macro-name! form))))))
+                              (record-macro-name! form))
+                             ((memq hd '(def define def* defvalues defconst definline defalias def/c def*/c))
+                              (record-runtime-def! form))))))
                       forms))
 
                   ;; Pass 2: verify top-level purity and extract all direct imports.
-                  (def used-external-form? #f)
+                  (def used-external-heads (make-hash-table-eq))
                   (def (walk-forms! forms cur-file seen-inc)
                     (for-each
                       (lambda (form)
@@ -1118,6 +1259,7 @@ namespace: gxc
                                    (walk-forms! iforms rpath (cons rpath seen-inc)))))
                               (else (bail!))))
                            ((hash-key? +fast-deps-core-forms+ hd) (void))
+                           ((hash-key? local-runtime-defs hd) (void))
                            ((or (eq? hd 'begin-syntax)
                                 (eq? hd 'eval-when-compile)
                                 (eq? hd 'include-js)
@@ -1127,20 +1269,31 @@ namespace: gxc
                            (else
                             (when (fast-tree-has-sym? (cdr form) +fast-deps-unsafe-arg-syms+ #f)
                               (bail!))
-                            (set! used-external-form? #t)))))
+                            (hash-put! used-external-heads hd #t)))))
                       forms))
 
                   (scan-locals! body path [path])
                   (walk-forms! body path [path])
-                  (when used-external-form?
-                    (let (visiting (make-hash-table))
-                      (for-each
-                        (lambda (dep)
-                          (unless (fast-module-dependency-pure? dep #f visiting)
-                            (bail!)))
-                        (hash-keys imports))))
-                  (when (box? pure-core-box)
-                    (set-box! pure-core-box (not used-external-form?)))
+                  (let (used-external? (fx> (hash-length used-external-heads) 0))
+                    (when used-external?
+                      (let (visiting (make-hash-table))
+                        (for-each
+                          (lambda (dep)
+                            (let (info (fast-module-purity-info dep #f visiting))
+                              (cond
+                               ((eq? info 'pure) (void))
+                               ((and (not has-renamed-import?)
+                                     (pair? info)
+                                     (eq? (car info) 'impure-macros))
+                                (for-each
+                                  (lambda (bad-sym)
+                                    (when (hash-key? used-external-heads bad-sym)
+                                      (bail!)))
+                                  (cdr info)))
+                               (else (bail!)))))
+                          (hash-keys imports))))
+                    (when (box? pure-core-box)
+                      (set-box! pure-core-box (not used-external?))))
                   (ModuleDependencies mod-id
                     (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
                       (hash-keys imports))
@@ -1214,7 +1367,8 @@ namespace: gxc
   ['dependency-graph 1
    (call-with-compilation-target opts
      (lambda ()
-       (parameterize ((current-expander-compiling? #t))
+       (parameterize ((current-expander-compiling? #t)
+                      (current-expander-postpone-bodies? #t))
          (let ((checked (make-hash-table-eq))
                (default-pre (let (p (current-expander-module-prelude))
                               (and (prelude-context? p) (expander-context-id p)))))
@@ -2298,10 +2452,10 @@ namespace: gxc
              (else #f)))
            (rt (hash-get (current-compile-runtime-sections) ctx))
            (src-path (module-source-path ctx))
-           (dep-pure? (and (string? src-path)
-                           (module-source-file? src-path)
-                           (file-exists? src-path)
-                           (fast-file-dependency-pure? src-path))))
+           (purity (and (string? src-path)
+                        (module-source-file? src-path)
+                        (file-exists? src-path)
+                        (fast-file-purity-info src-path))))
       (verbose "compile " path)
       (with-output-to-scheme-file path
         (lambda ()
@@ -2309,8 +2463,11 @@ namespace: gxc
           (when pkg (displayln "package:" " " pkg))
           (displayln "namespace:" " " ns)
           (newline)
-          (when dep-pure?
+          (cond
+           ((eq? purity 'pure)
             (pretty-print '(%#declare (dependency-pure))))
+           ((and (pair? purity) (eq? (car purity) 'impure-macros))
+            (pretty-print ['%#declare (cons 'dependency-pure-except (cdr purity))])))
           (pretty-print code)
           (when rt
             (pretty-print
