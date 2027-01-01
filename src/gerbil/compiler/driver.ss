@@ -57,8 +57,7 @@ namespace: gxc
 (def +lazy-driver-cas-hooks+ #f)
 
 (def +driver-cas-o1-files+
-  '("std/make/cas.o1"
-    "std/make/cas~0.o1"
+  '("std/make/cas~0.o1"
     "std/make/cas/toolchain~0.o1"
     "std/make/cas/store~0.o1"
     "std/make/cas/stat-index~0.o1"
@@ -78,6 +77,8 @@ namespace: gxc
         #f
         (let (dir (car rs))
           (if (and (string? dir)
+                   (or (file-exists? (path-expand "std/make/cas.scm" dir))
+                       (file-exists? (path-expand "std/make/cas.o1" dir)))
                    (andmap (lambda (rel) (file-exists? (path-expand rel dir)))
                            +driver-cas-o1-files+))
             dir
@@ -3151,9 +3152,13 @@ namespace: gxc
             ['begin '(##meta-info cc-options "-D___SINGLE_HOST -D___SINGLE_HOST_LIMIT=4096")
                     runtime-code]
             runtime-code)))
+      ;; Module dependency loaders (`::generate-loader`) emit only one-shot
+      ;; `(load-module ...)` glue with no user code or loops; keep them as
+      ;; source `.scm` so `load-module` evaluates them directly without native
+      ;; object compilation or dynamic-linker load overhead.
       (parameterize ((current-compile-gsc-options #f)
                      (current-compile-debug #f))
-        (compile-scm-file scmrt loader-code))
+        (compile-scm-file scmrt loader-code #f #f #f #f))
       (replace-output-file scms
         (lambda (tmp)
           (if runtime-code?
@@ -3192,10 +3197,13 @@ namespace: gxc
            (has-src? (and (string? src-path)
                           (module-source-file? src-path)
                           (file-exists? src-path)))
-           (purity-all (and has-src? (file-dependency-purity src-path #t)))
-           (purity (if (eq? purity-all 'pure)
-                     'pure-all
-                     (and has-src? (file-dependency-purity src-path #f)))))
+           (purity
+            (and has-src?
+                 (call-with-syntactic-dependency-session
+                   (lambda ()
+                     (if (eq? (file-dependency-purity src-path #t) 'pure)
+                       'pure-all
+                       (file-dependency-purity src-path #f)))))))
       (verbose "compile " path)
       (with-output-to-scheme-file path
         (lambda ()
@@ -3349,8 +3357,22 @@ namespace: gxc
       (write form)
       (newline))))
 
+;; Remove any stale compiled objects corresponding to a source-only `.scm`
+;; section so `load-module` cannot shadow the fresh `.scm` on equal mtime.
+(def (remove-stale-compiled-objects! (scm-path : :string))
+  (when (string-suffix? ".scm" scm-path)
+    (let (base (substring scm-path 0 (fx- (string-length scm-path) 4)))
+      (let lp ((n 1))
+        (let (obj (string-append base ".o" (number->string n)))
+          (when (file-exists? obj)
+            (with-catch void (lambda () (delete-file obj)))
+            (let (dsym (string-append obj ".dSYM"))
+              (when (file-exists? dsym)
+                (with-catch void (lambda () (delete-file-or-directory dsym #t)))))
+            (lp (fx1+ n))))))))
+
 ;; The object file goes in output-dir, or next to path.
-(def (compile-scm-file path code (phi? #f) (inline? phi?) (output-dir #f))
+(def (compile-scm-file path code (phi? #f) (inline? phi?) (output-dir #f) (native? #t))
   (verbose "compile " path)
   (let ((decl `(declare
                  (block)
@@ -3366,12 +3388,15 @@ namespace: gxc
         (emit code))))
   ;; Only target C has objects. For js the code of a module stays Scheme: -exe or a loader
   ;; makes the JavaScript, and the compiler runs the code of the macros from the .scm.
-  (when (native-phase-section?)
+  (cond
+   ((and native? (native-phase-section?))
     (let (job (make-native-compile-job path phi? output-dir))
       (cond
        ((current-compile-native-job-collector) => (cut <> job))
        ((current-compile-parallel) (queue-native-compile-job! job))
-       (else (execute-native-compile-job! job))))))
+       (else (execute-native-compile-job! job)))))
+   ((not native?)
+    (remove-stale-compiled-objects! path))))
 
 (def (gsc-link-options (phi? #f))
   (let lp ((rest (current-compile-gsc-options)) (opts []))

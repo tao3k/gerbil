@@ -332,7 +332,8 @@ TODO:
 (def (__compiled-make-cas-fresh? (lib-dir : :string))
   => :boolean
   (let (lpaths (load-path))
-    (and (file-exists? (path-expand "std/make/cas.o1" lib-dir))
+    (and (or (file-exists? (path-expand "std/make/cas.scm" lib-dir))
+             (file-exists? (path-expand "std/make/cas.o1" lib-dir)))
          (andmap
           (lambda (pair)
             (let ((o1-path (path-expand (car pair) lib-dir))
@@ -2263,24 +2264,30 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
     (else
      (error "Bad buildspec" spec))))
 
-(def (__module-compiled-artifact? (entry : :string) (mod-prefix : :string))
+(def (__module-compiled-artifact? (entry : :string) (mod-stem : :string))
   => :boolean
-  (and (string-prefix? mod-prefix entry)
-       (or (string-suffix? ".scm" entry)
-           (string-suffix? ".js" entry)
-           (let* ((base (if (string-suffix? ".dSYM" entry)
-                          (substring entry 0 (fx- (string-length entry) 5))
-                          entry))
-                  (dot-o (string-rindex base #\.)))
-             (and dot-o
-                  (let ((blen (string-length base)))
-                    (and (fx> blen (fx+ dot-o 2))
-                         (eqv? (string-ref base (fx+ dot-o 1)) #\o)
-                         (let lp ((i (fx+ dot-o 2)))
-                           (or (fx= i blen)
-                               (let (ch (string-ref base i))
-                                 (and (char>=? ch #\0) (char<=? ch #\9)
-                                      (lp (fx1+ i)))))))))))))
+  (let* ((mod-prefix (string-append mod-stem "~"))
+         (matches-base?
+          (or (string-prefix? mod-prefix entry)
+              (and (string-prefix? mod-stem entry)
+                   (fx> (string-length entry) (string-length mod-stem))
+                   (eqv? (string-ref entry (string-length mod-stem)) #\.)))))
+    (and matches-base?
+         (or (string-suffix? ".scm" entry)
+             (string-suffix? ".js" entry)
+             (let* ((base (if (string-suffix? ".dSYM" entry)
+                            (substring entry 0 (fx- (string-length entry) 5))
+                            entry))
+                    (dot-o (string-rindex base #\.)))
+               (and dot-o
+                    (let ((blen (string-length base)))
+                      (and (fx> blen (fx+ dot-o 2))
+                           (eqv? (string-ref base (fx+ dot-o 1)) #\o)
+                           (let lp ((i (fx+ dot-o 2)))
+                             (or (fx= i blen)
+                                 (let (ch (string-ref base i))
+                                   (and (char>=? ch #\0) (char<=? ch #\9)
+                                        (lp (fx1+ i))))))))))))))
 
 (def (gxc-outputs (mod : :string)
                   (opts :? List)
@@ -2288,12 +2295,12 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
   => List
   (let* ((ssi (library-path mod ".ssi" config))
          (dir (path-directory ssi))
-         (mod-prefix (string-append (path-strip-extension (path-strip-directory ssi)) "~"))
+         (mod-stem (path-strip-extension (path-strip-directory ssi)))
          (compiled
           (if (and (file-exists? dir) (eq? (file-type dir) 'directory))
             (filter-map
               (lambda (entry)
-                (and (__module-compiled-artifact? entry mod-prefix)
+                (and (__module-compiled-artifact? entry mod-stem)
                      (path-expand entry dir)))
               (directory-files [path: dir ignore-hidden: 'dot-and-dot-dot]))
             [])))
