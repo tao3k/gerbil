@@ -1459,6 +1459,68 @@ END
         (check (file-exists? top-scm) => #f)
         (check (file-exists? top-r0) => #f)))))
 
+(def (test-parallel-syntactic-discovery-and-pool-teardown)
+  (call-with-temporary-directory "gerbil-make-par-disc-"
+    (lambda (directory)
+      (let* ((srcdir (path-expand "src" directory))
+             (libdir (path-expand "lib" directory))
+             (bindir (path-expand "bin" directory))
+             (prefix (path-strip-directory directory)))
+        (create-directory* srcdir)
+        (write-file-string (path-expand "gerbil.pkg" srcdir)
+          (object->string `(package: ,(string->symbol prefix))))
+        (write-file-string (path-expand "m1.ss" srcdir)
+          "(export v1)\n(def v1 10)\n")
+        (write-file-string (path-expand "m2.ss" srcdir)
+          "(export v2)\n(import ./m1)\n(def v2 (+ v1 2))\n")
+        (write-file-string (path-expand "m3.ss" srcdir)
+          "(export v3)\n(import ./m1)\n(def v3 (+ v1 3))\n")
+        (write-file-string (path-expand "m4.ss" srcdir)
+          "(export v4)\n(import ./m2 ./m3)\n(def v4 (+ v2 v3))\n")
+        (write-file-string (path-expand "m5.ss" srcdir)
+          "(export v5)\n(def v5 5)\n")
+        (write-file-string (path-expand "data.txt" srcdir) "7")
+        (write-file-string (path-expand "m6.ss" srcdir) #<<END
+(import (for-syntax :gerbil/expander))
+(export v6)
+(defsyntax (def-from-file stx)
+  (syntax-case stx ()
+    ((_ name file)
+     (let (path (core-resolve-path (syntax->datum #'file) (stx-source stx)))
+       (core-add-input-file! path)
+       (with-syntax ((value (call-with-input-file path read)))
+         #'(def name value))))))
+(def-from-file v6 "data.txt")
+END
+        )
+        (write-file-string (path-expand "top.ss" srcdir)
+          "(export total)\n(import ./m4 ./m5 ./m6)\n(def (total) (+ v4 v5 v6))\n")
+        ;; Cold parallel build exercises parallel SMP syntactic discovery (m1..m5, top),
+        ;; expander fallback (m6), and asynchronous early gxc-pool teardown.
+        (with-output-to-string
+          (lambda ()
+            (make '("m1" "m2" "m3" "m4" "m5" "m6" "top")
+                  srcdir: srcdir libdir: libdir bindir: bindir parallelize: 4)))
+        ;; Warm no-op rebuild exercises zero-thread cache-hit discovery & clean exit.
+        (with-output-to-string
+          (lambda ()
+            (make '("m1" "m2" "m3" "m4" "m5" "m6" "top")
+                  srcdir: srcdir libdir: libdir bindir: bindir parallelize: 4)))
+        (let* ((p (open-process
+                   [path: (path-expand "~~bin/gxi")
+                    stderr-redirection: #t
+                    environment: (cons (string-append "GERBIL_LOADPATH=" libdir)
+                                       (map (lambda (kv) (string-append (car kv) "=" (cdr kv)))
+                                            (filter (lambda (kv) (not (equal? (car kv) "GERBIL_LOADPATH")))
+                                                    (get-environment-variables))))
+                    arguments: ["-e" (string-append "(import :" prefix "/top)")
+                                "-e" "(displayln (total))"]]))
+               (out (read-line p))
+               (st (process-status p)))
+          (close-port p)
+          (check st => 0)
+          (check out => "37"))))))
+
 (def make-test
   (test-suite "test :std/make"
     (test-case "defbuild-script needs no source import from its caller"
@@ -1565,4 +1627,6 @@ END
     (test-case "syntactic dependency discovery purity, soundness, and .ssi certification"
       (test-syntactic-dependency-purity))
     (test-case "source-evaluated module loader stubs skip native .o1 and purge stale objects"
-      (test-source-loader-stub))))
+      (test-source-loader-stub))
+    (test-case "parallel syntactic discovery with mixed fallback and early gxc-pool teardown"
+      (test-parallel-syntactic-discovery-and-pool-teardown))))

@@ -500,7 +500,8 @@ END-C
 
 (def (query-gambuild-batch (gambuild-path : :string)
                            (gambit-home   : :string)
-                           (keys          : List))
+                           (keys          : List)
+                           cc-override: (cc-override :? :string := #f))
   => HashTable
   (let (tbl (make-hash-table))
     (when (and (file-exists? gambuild-path) (pair? keys))
@@ -508,6 +509,15 @@ END-C
         (lambda ()
           (let* ((sep      "__GB_KEY__=")
                  (preamble (extract-gambuild-preamble gambuild-path))
+                 (cc-probe
+                  (string-append
+                   "eff_cc=\"$2\"; "
+                   "if [ -z \"$eff_cc\" ] && [ -n \"${C_COMPILER-}\" ]; then "
+                   "set -- $C_COMPILER; eff_cc=\"$1\"; fi; "
+                   "if [ -n \"$eff_cc\" ]; then "
+                   "cc_out=$(\"$eff_cc\" --version 2>&1) && { "
+                   "cc_line=$(printf '%s\\n' \"$cc_out\" | head -n 1); "
+                   "printf '%s__CC_VERSION__\\t%s\\n' '" sep "' \"$cc_line\"; }; fi"))
                  (script
                   (if (and preamble (not (string-empty? preamble)))
                     (string-append
@@ -515,17 +525,20 @@ END-C
                      "for k in " (string-join keys " ") "; do "
                      "eval \"v=\\${${k}-}\"; "
                      "printf '%s%s\\t%s\\n' '" sep "' \"$k\" \"$v\"; "
-                     "done")
+                     "done; "
+                     cc-probe)
                     (string-append
                      "for k in " (string-join keys " ") "; do "
-                     "printf '%s%s\\t' '" sep "' \"$k\"; "
-                     "\"$1\" \"$k\" | head -n 1; "
-                     "done")))
+                     "v=$(\"$1\" \"$k\" | head -n 1); "
+                     "if [ \"$k\" = C_COMPILER ]; then C_COMPILER=\"$v\"; fi; "
+                     "printf '%s%s\\t%s\\n' '" sep "' \"$k\" \"$v\"; "
+                     "done; "
+                     cc-probe)))
                  (out (run-process
                        ["env"
                         (string-append "GAMBITDIR_INCLUDE=" (path-expand "include" gambit-home))
                         (string-append "GAMBITDIR_LIB=" (path-expand "lib" gambit-home))
-                        "sh" "-c" script "sh" gambuild-path]
+                        "sh" "-c" script "sh" gambuild-path (or cc-override "")]
                        stdin-redirection: #f
                        stdout-redirection: #t
                        stderr-redirection: #f
@@ -815,11 +828,40 @@ END-C
                          #t)))))
         :boolean)))
 
+(def (executable-regular-file? (path : :string))
+  => :boolean
+  (:- (with-catch
+       (lambda (_) #f)
+       (lambda ()
+         (and (file-exists? path)
+              (let (fi (file-info path #t))
+                (and (eq? (file-info-type fi) 'regular)
+                     (not (fxzero? (fxand (file-info-mode fi) #o111))))))))
+      :boolean))
+
+(def (find-executable-in-path (prog : :string))
+  => (Maybe :string)
+  (let* ((path-env (getenv "PATH" #f))
+         (sep      (cond-expand (windows #\;) (else #\:))))
+    (:- (and (string? path-env)
+             (not (string-empty? path-env))
+             (let lp ((dirs (string-split path-env sep) :- List))
+               (if (null? dirs)
+                 #f
+                 (let* ((d    (: (car dirs) :string))
+                        (cand (if (string-empty? d)
+                                (path-expand prog)
+                                (path-expand prog d))))
+                   (if (executable-regular-file? cand)
+                     cand
+                     (lp (cdr dirs)))))))
+        (Maybe :string))))
+
 (def (resolve-executable-in-path (prog : :string))
   => :string
   (if (string-index prog #\/)
     (path-expand prog)
-    (or (run-first-line ["sh" "-c" "command -v \"$1\"" "sh" prog])
+    (or (find-executable-in-path prog)
         prog)))
 
 (def +toolchain-env-keys+
@@ -882,11 +924,15 @@ END-C
          (gambit-libdir (let ((lib1 (path-expand "lib" home))
                               (lib2 (path-expand "lib" gambit-home)))
                           (if (file-exists? (path-expand "gerbil/core.ssi" lib1)) lib1 lib2)))
+         (raw-cc-override (or cc-override (getenv "GERBIL_GCC" #f) (getenv "CC" #f)))
+         (override-cc-words (and raw-cc-override (cas-split-shell-words raw-cc-override)))
+         (override-cc-bin (and (pair? override-cc-words) (: (car override-cc-words) :string)))
          (gb-vals (query-gambuild-batch gambuild-path gambit-home
                     '("C_COMPILER" "FLAGS_OBJ" "FLAGS_DYN" "FLAGS_EXE" "FLAGS_OPT"
                       "DEFS_OBJ" "DEFS_DYN" "DEFS_EXE" "LIBS"
                       "CONF_PRESERVE_NONE" "GAMBIT_PCH_MODE"
-                      "GAMBIT_SHARD_LD_R" "GAMBIT_SHARD_LOCALIZE")))
+                      "GAMBIT_SHARD_LD_R" "GAMBIT_SHARD_LOCALIZE")
+                    cc-override: override-cc-bin))
          (gb-ref  (lambda (k) (: (or (hash-get gb-vals k) "") :string)))
          (gb-opt  (lambda (k)
                     (let (v (hash-get gb-vals k))
@@ -895,9 +941,7 @@ END-C
                          (if (pair? ws) ws '("cc"))))
          (cfg-cc (: (car cfg-cc-words) :string))
          (cfg-cc-flags (cdr cfg-cc-words))
-         (eff-cc-words (let (raw (or cc-override (getenv "GERBIL_GCC" #f) (getenv "CC" #f)))
-                         (let (ws (and raw (cas-split-shell-words raw)))
-                           (if (pair? ws) ws cfg-cc-words))))
+         (eff-cc-words (if (pair? override-cc-words) override-cc-words cfg-cc-words))
          (cc (: (car eff-cc-words) :string))
          (cc-init-flags
           (let (ovr (cdr eff-cc-words))
@@ -906,7 +950,10 @@ END-C
               (if (string=? (path-strip-directory cc) (path-strip-directory cfg-cc))
                 cfg-cc-flags
                 '()))))
-         (cc-ver (or (run-first-line [cc "--version"]) "unknown-cc-version"))
+         (cc-ver (let (batched (hash-get gb-vals "__CC_VERSION__"))
+                   (if (and (string? batched) (not (string-empty? batched)))
+                     batched
+                     (or (run-first-line [cc "--version"]) "unknown-cc-version"))))
          (pure-cc (let (p (getenv "GAMBUILD_PURE_SHARD_CC" #f))
                     (and p (not (string-empty? p)) p)))
          (pure-cflags (let (f (getenv "GAMBUILD_PURE_SHARD_CFLAGS" #f))
@@ -937,8 +984,8 @@ END-C
                 (cond-expand
                   (darwin #f)
                   (else
-                   (or (and (run-first-line ["sh" "-c" "command -v llvm-objcopy"]) "llvm-objcopy --localize-hidden")
-                       (and (run-first-line ["sh" "-c" "command -v objcopy"]) "objcopy --localize-hidden")
+                   (or (and (find-executable-in-path "llvm-objcopy") "llvm-objcopy --localize-hidden")
+                       (and (find-executable-in-path "objcopy") "objcopy --localize-hidden")
                        #f))))))
              (prefix-map-supported? (and (memq family '(clang gcc)) #t))
              (host-incdir (path-expand "include" home))

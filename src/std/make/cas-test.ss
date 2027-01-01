@@ -1761,4 +1761,25 @@
                                                                    (list (cons 'nr/a (path-expand "a.ss" nsrc)))
                                                                    srcdir: nsrc clean-noop?: #t) => 1)
                        (check (file-exists? (path-expand "nr/b~0.o1" nlib)) => #f)
-                       (check (file-exists? (path-expand "nr/a~0.o1" nlib)) => #t))))))))))
+                       (check (file-exists? (path-expand "nr/a~0.o1" nlib)) => #t)))
+
+                   ;; 16. Pure-Scheme PATH resolution & coalesced gambuild + cc --version detection:
+                   (let* ((tc-def   (cas-detect-toolchain))
+                          (bin-dir  (path-expand "fake-tc-bin" root))
+                          (fake-cc  (path-expand "fake-clang-wrapper" bin-dir))
+                          (saved-p  (getenv "PATH" #f)))
+                     (check (string? (CasToolchain-cc-version tc-def)) => #t)
+                     (check (not (equal? (CasToolchain-cc-version tc-def) "unknown-cc-version")) => #t)
+                     (create-directory* bin-dir)
+                     (write-file-string fake-cc
+                       "#!/bin/sh\necho 'clang version 19.1.7 (cas-test-coalesced)'\n")
+                     (shell-command (string-append "chmod +x " (object->string fake-cc)))
+                     (unwind-protect
+                       (begin
+                         (setenv "PATH" (if saved-p (string-append bin-dir ":" saved-p) bin-dir))
+                         ;; Passing bare executable name exercises pure-Scheme PATH lookup + coalesced --version
+                         (let ((tc-ovr (cas-detect-toolchain #f "fake-clang-wrapper")))
+                           (check (CasToolchain-cc-family tc-ovr) => 'clang)
+                           (check (CasToolchain-cc-major tc-ovr) => 19)
+                           (check (CasToolchain-cc-version tc-ovr) => "clang version 19.1.7 (cas-test-coalesced)")))
+                       (if saved-p (setenv "PATH" saved-p) (setenv "PATH")))))))))))
