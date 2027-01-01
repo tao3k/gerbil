@@ -10,7 +10,8 @@
           source-build-outputs source-build-native-jobs
           execute-native-compile-job! preserve-dyld-command
           replace-output-file remove-output-file
-          try-fast-module-build-dependencies)
+          syntactic-module-build-dependencies
+          call-with-syntactic-dependency-session)
         :gerbil/expander
         :std/sync/completion
         :std/list/list
@@ -398,7 +399,8 @@ TODO:
                                       (__make-cas-runtime-proc 'std/make/cas#cas-with-build-lease)
                                       (__make-cas-runtime-proc 'std/make/cas/store#cas-call-with-build-lock)
                                       (__make-cas-runtime-proc 'std/make/cas/store#cas-physical-memory)
-                                      (__make-cas-runtime-proc 'std/make/cas#cas-current-mir-env)))
+                                      (__make-cas-runtime-proc 'std/make/cas#cas-current-mir-env)
+                                      (__make-cas-runtime-proc 'std/make/cas/stat-index#call-with-cas-stat-memo)))
                       (set! +make-cas-ops+ ops)
                       ops))))))))))))
 
@@ -1789,62 +1791,77 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
         (filter (lambda (p) (not (member (path-expand p) [srcdir-abs libdir-abs])))
                 (load-path)))
       (def extra-inputs-by-file (make-hash-table))
+      (def cas-stat-memo-fn
+        (and cas-ops (fx>= (vector-length cas-ops) 14) (vector-ref cas-ops 13)))
+      (def (with-discovery-memo thunk)
+        (call-with-syntactic-dependency-session
+          (lambda ()
+            (if cas-stat-memo-fn
+              (cas-stat-memo-fn thunk)
+              (thunk)))))
+      (def target-val (settings-target config))
+      (def pkg-prefix (settings-prefix config))
       (def paths
-        (with-list-builder (collect!)
-          (for (spec buildspec)
-            (let* ((file (spec-file spec config))
-                   (source? (module-source-file? file))
-                   (inputs (if source? (spec-extra-inputs spec config) '()))
-                   ;; If this coordinator process already expanded `file` in memory,
-                   ;; run in-process stale-source refresh rather than bypassing it.
-                   (in-memory? (and source? (hash-get __module-registry (path-normalize file)) #t))
-                   (cached (and source? (not in-memory?) cas-ops (null? inputs)
-                                ((vector-ref cas-ops 7) file))))
-              (when (and source? (pair? inputs))
-                (hash-put! extra-inputs-by-file file inputs))
-              (cond
-               (cached
-                (hash-put! modules file
-                           (ModuleDependencies (vector-ref cached 0)
-                                               (vector-ref cached 1)
-                                               (vector-ref cached 2))))
-               ((and source? (not in-memory?) (null? inputs)
-                     (let ((pure-box (box #t)))
-                       (alet (deps (parameterize ((current-compilation-target (settings-target config)))
-                                     (try-fast-module-build-dependencies file 'gerbil/base pure-box)))
-                         (cons deps (unbox pure-box)))))
-                => (lambda (entry)
-                     (let ((deps (car entry))
-                           (pure-core? (cdr entry)))
-                       (hash-put! modules file deps)
-                       (when cas-ops
-                         ((vector-ref cas-ops 8)
-                          file srcdir-abs libdir-abs (settings-prefix config) search-paths
-                          (ModuleDependencies-id deps)
-                          (ModuleDependencies-imports deps)
-                          (ModuleDependencies-files deps)
-                          pure-core?)))))
-               ((and source? policy)
-                (collect! file))
-               (else
-                (let (deps (if source?
-                             (with-make-expander-prelude
-                               (lambda ()
-                                 (parameterize ((current-expander-postpone-bodies? #t))
-                                   (module-build-dependencies file checked))))
-                             (module-build-dependencies file checked)))
-                  (hash-put! modules file deps)
-                  (when source?
-                    (hash-put! expanded-in-discovery file #t)
-                    (if (pair? inputs)
-                      (with-make-expander-prelude
-                        (lambda () (check-discovery-inputs! (import-module file) file inputs)))
-                      (when cas-ops
-                        ((vector-ref cas-ops 8)
-                         file srcdir-abs libdir-abs (settings-prefix config) search-paths
-                         (ModuleDependencies-id deps)
-                         (ModuleDependencies-imports deps)
-                         (ModuleDependencies-files deps))))))))))))
+        (with-discovery-memo
+          (lambda ()
+            (with-list-builder (collect!)
+              (for (spec buildspec)
+                (let* ((file (spec-file spec config))
+                       (source? (module-source-file? file))
+                       (inputs (if source? (spec-extra-inputs spec config) '()))
+                       ;; If this coordinator process already expanded `file` in memory,
+                       ;; run in-process stale-source refresh rather than bypassing it.
+                       (in-memory? (and source? (hash-get __module-registry (path-normalize file)) #t))
+                       (cached (and source? (not in-memory?) cas-ops (null? inputs)
+                                    ((vector-ref cas-ops 7) file))))
+                  (when (and source? (pair? inputs))
+                    (hash-put! extra-inputs-by-file file inputs))
+                  (cond
+                   (cached
+                    (hash-put! modules file
+                               (ModuleDependencies (vector-ref cached 0)
+                                                   (vector-ref cached 1)
+                                                   (vector-ref cached 2))))
+                   ((and source? (not in-memory?) (null? inputs)
+                         (let ((pure-box (box #t))
+                               (inc-box  (box '())))
+                           (alet (deps (parameterize ((current-compilation-target target-val))
+                                         (syntactic-module-build-dependencies file 'gerbil/base pure-box inc-box)))
+                             (vector deps (unbox pure-box) (unbox inc-box)))))
+                    => (lambda (entry)
+                         (let ((deps (vector-ref entry 0))
+                               (pure-core? (vector-ref entry 1))
+                               (static-incs (vector-ref entry 2)))
+                           (hash-put! modules file deps)
+                           (when cas-ops
+                             ((vector-ref cas-ops 8)
+                              file srcdir-abs libdir-abs pkg-prefix search-paths
+                              (ModuleDependencies-id deps)
+                              (ModuleDependencies-imports deps)
+                              (ModuleDependencies-files deps)
+                              pure-core?
+                              static-incs)))))
+                   ((and source? policy)
+                    (collect! file))
+                   (else
+                    (let (deps (if source?
+                                 (with-make-expander-prelude
+                                   (lambda ()
+                                     (parameterize ((current-expander-postpone-bodies? #t))
+                                       (module-build-dependencies file checked))))
+                                 (module-build-dependencies file checked)))
+                      (hash-put! modules file deps)
+                      (when source?
+                        (hash-put! expanded-in-discovery file #t)
+                        (if (pair? inputs)
+                          (with-make-expander-prelude
+                            (lambda () (check-discovery-inputs! (import-module file) file inputs)))
+                          (when cas-ops
+                            ((vector-ref cas-ops 8)
+                             file srcdir-abs libdir-abs pkg-prefix search-paths
+                             (ModuleDependencies-id deps)
+                             (ModuleDependencies-imports deps)
+                             (ModuleDependencies-files deps))))))))))))))
       (let* ((batches (dependency-batches paths policy))
              (pending batches) (index 0) (mx (make-mutex 'make-discovery)))
         (def (next!)

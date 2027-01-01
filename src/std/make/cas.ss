@@ -313,15 +313,16 @@
 ;; `gerbil.pkg` (present or absent), statically included files, macro-read
 ;; `files`, and every non-stdlib imported module's source (`.ss`) or `.ssi`
 ;; on the active search paths.
-(def (collect-module-deps-watch-paths (srcfile      : :string)
-                                      (srcdir       : :string)
-                                      (libdir       : :string)
-                                      (pkg-prefix   :? :string)
-                                      (search-paths : List)
-                                      (imports      : List)
-                                      (files        : List)
-                                      (tc           : CasToolchain)
-                                      (pure?        : :boolean := #f))
+(def (collect-module-deps-watch-paths (srcfile         : :string)
+                                      (srcdir          : :string)
+                                      (libdir          : :string)
+                                      (pkg-prefix      :? :string)
+                                      (search-paths    : List)
+                                      (imports         : List)
+                                      (files           : List)
+                                      (tc              : CasToolchain)
+                                      (pure?           : :boolean := #f)
+                                      (static-includes :? List := #f))
   => List
   (let* ((seen        (make-hash-table))
          (acc         '())
@@ -353,7 +354,7 @@
           (let (parent (path-strip-trailing-directory-separator (path-directory dir)))
             (unless (string=? parent dir)
               (lp parent))))))
-    (for-each add! (collect-static-include-paths srcfile))
+    (for-each add! (or static-includes (collect-static-include-paths srcfile)))
     (for-each (lambda (f) (when (string? f) (add! f))) files)
     (unless pure?
       (for-each
@@ -389,15 +390,16 @@
         (using (tc :- CasToolchain)
           (cas-module-deps-lookup store srcfile tc.abi-key))))))
 
-(def (cas-make-module-deps-store! (srcfile      : :string)
-                                  (srcdir       : :string)
-                                  (libdir       : :string)
-                                  (pkg-prefix   :? :string)
-                                  (search-paths : List)
-                                  (mod-id       : :symbol)
-                                  (imports      : List)
-                                  (files        : List)
-                                  (pure?        : :boolean := #f))
+(def (cas-make-module-deps-store! (srcfile         : :string)
+                                  (srcdir          : :string)
+                                  (libdir          : :string)
+                                  (pkg-prefix      :? :string)
+                                  (search-paths    : List)
+                                  (mod-id          : :symbol)
+                                  (imports         : List)
+                                  (files           : List)
+                                  (pure?           : :boolean := #f)
+                                  (static-includes :? List := #f))
   => :void
   (with-catch void
     (lambda ()
@@ -405,7 +407,7 @@
             (tc    (cas-current-toolchain)))
         (using (tc :- CasToolchain)
           (let (watched (collect-module-deps-watch-paths
-                         srcfile srcdir libdir pkg-prefix search-paths imports files tc pure?))
+                         srcfile srcdir libdir pkg-prefix search-paths imports files tc pure? static-includes))
             (cas-module-deps-store! store srcfile tc.abi-key mod-id imports files watched))))))
   (void))
 
