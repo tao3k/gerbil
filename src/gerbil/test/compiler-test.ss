@@ -737,7 +737,7 @@
 (def (forms op tree)
   (cond
    ((not (pair? tree)) [])
-   ((eq? (car tree) 'quote) [])
+   ((eq? (car tree) 'quote) (if (eq? op 'quote) (list tree) []))
    (else
     (append (if (eq? (car tree) op) (list tree) [])
             (forms op (car tree)) (forms op (cdr tree))))))

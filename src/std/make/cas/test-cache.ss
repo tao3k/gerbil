@@ -707,8 +707,7 @@
                           (filter    :? :string := #f)
                           (features  : List := '())
                           (verbosity : :fixnum := 3)
-                          (global?   : :boolean := #f)
-                          (mode      : :symbol := 'serial))
+                          (global?   : :boolean := #f))
   => (Maybe :string)
   (:- (and (file-exists? file)
            (begin
@@ -719,12 +718,10 @@
                      (call-with-output-string
                       (lambda (p)
                         (write (list 'gerbil-gxtest-pass
-                                     mode
                                      ctx.tc.abi-key
                                      ctx.tc-epoch
-                                     ;; Isolated mode prefixes every output line with `[<file>] `;
-                                     ;; bind `file` verbatim so distinct dirs never alias output.
-                                     (if (eq? mode 'isolated) file (path-strip-directory file))
+                                     ;; Bind `file` verbatim so distinct dirs never alias output.
+                                     file
                                      rt-dig
                                      filter
                                      (list-sort string<? (map symbol->string features))

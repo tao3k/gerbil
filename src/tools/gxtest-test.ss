@@ -416,16 +416,13 @@
             (check (rx-match? (compile-rx "CASE-OK records execution") out2) => #t)
             (check (rx-match? (compile-rx "pass=1h/0m") out2) => #t)
             (check (length (call-with-input-file run-log read-all-as-lines)) => 1))
-          ;; 3. Warm parallel run populates isolated receipt on first call, then hits on second!
+          ;; 3. Warm parallel run hits unified Layer-1 pass receipt populated by serial run
+          ;;    and replays with `[file] ` prefix without spawning or re-executing!
           (let-values (((st3 out3) (run-cli directory ["--parallel" "2" "-v" "5" "cached-test.ss"] env: cas-env)))
             (check st3 => 0)
             (check (rx-match? (compile-rx "\\[cached-test.ss\\] .*CASE-OK records execution") out3) => #t)
-            (check (length (call-with-input-file run-log read-all-as-lines)) => 2))
-          (let-values (((st4 out4) (run-cli directory ["--parallel" "2" "-v" "5" "cached-test.ss"] env: cas-env)))
-            (check st4 => 0)
-            (check (rx-match? (compile-rx "\\[cached-test.ss\\] .*CASE-OK records execution") out4) => #t)
-            (check (rx-match? (compile-rx "pass=1h/0m") out4) => #t)
-            (check (length (call-with-input-file run-log read-all-as-lines)) => 2)))))
+            (check (rx-match? (compile-rx "pass=1h/0m") out3) => #t)
+            (check (length (call-with-input-file run-log read-all-as-lines)) => 1)))))
 
     (test-case "CAS never caches failing tests and invalidates on dependency or native lib edits"
       (call-with-temporary-directory "gxtest-cas-inval-"
@@ -1004,4 +1001,50 @@
                     (let (k3 (cas-gxtest-pass-key (make-ctx) tf))
                       (check (string? k3) => #t)
                       (check (not (string=? k2 k3)) => #t)))))
-              (set-load-path! saved-lp)))))))))
+              (set-load-path! saved-lp)))))
+
+      (test-case "nested gxtest under --parallel keeps Layer-1 CAS without any child env variable"
+        (call-with-temporary-directory "gxtest-cas-nested-parallel-"
+          (lambda (directory)
+            (def cas-dir (path-expand "cas" directory))
+            (def run-log (path-expand "nested-runs.log" directory))
+            (write-fixture directory "inner-test.ss"
+              `((import :std/test :std/misc/ports)
+                (export inner-test)
+                (def inner-test
+                  (test-suite "inner"
+                    (test-case "records run"
+                      (call-with-output-file [path: ,run-log append: #t create: 'maybe]
+                        (lambda (p) (display "ran" p) (newline p)))
+                      (check (+ 1 2) => 3))))))
+            (write-fixture directory "outer-test.ss"
+              `((import :std/test :std/misc/ports :std/misc/process :std/text/rx)
+                (export outer-test)
+                (def outer-test
+                  (test-suite "outer"
+                    (test-case "nested gxtest hits Layer-1 pass CAS"
+                      (let* ((env (append ["GERBIL_CAS=1"
+                                           ,(string-append "GERBIL_CAS_DIR=" cas-dir)
+                                           "GERBIL_CAS_RECEIPT=1"]
+                                          (map (lambda (e) (string-append (car e) "=" (cdr e)))
+                                               (filter (lambda (e)
+                                                         (not (member (car e)
+                                                                      '("GERBIL_CAS" "GERBIL_CAS_DIR" "GERBIL_CAS_RECEIPT"))))
+                                                       (get-environment-variables)))))
+                             (run-inner
+                              (lambda ()
+                                (invoke (path-expand "~~bin/gxi")
+                                        ["-e" ,(object->string `(import ,tool-source))
+                                         "-e" "(main \"-v\" \"0\" \"inner-test.ss\")"]
+                                        directory: ,directory
+                                        environment: env
+                                        coprocess: read-all-as-string
+                                        stdout-redirection: #t stderr-redirection: #t))))
+                        (run-inner)
+                        (let (out2 (run-inner))
+                          (check (rx-match? (compile-rx "pass=1h/0m") out2) => #t)
+                          (check (length (call-with-input-file ,run-log read-all-as-lines)) => 1))))))))
+            (let-values (((st _out) (run-cli directory ["--parallel" "2" "-v" "0" "outer-test.ss"]
+                                             env: ["GERBIL_CAS=1"
+                                                   (string-append "GERBIL_CAS_DIR=" cas-dir)])))
+              (check st => 0)))))))))

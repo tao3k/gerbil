@@ -1396,7 +1396,7 @@ END
        (finally (set-load-path! saved-lp)))
       directory)))
 
-(def (test-source-loader-stub)
+(def (test-compiled-loader-stub)
   (call-with-temporary-directory "gerbil-loader-stub-"
     (lambda (directory)
       (def srcdir (path-expand "src" directory))
@@ -1410,35 +1410,23 @@ END
         "(export base-val)\n(def (base-val) 40)\n")
       (write-file-string (path-expand "top.ss" srcdir)
         "(import ./base)\n(export top-val)\n(def (top-val) (fx+ (base-val) 2))\n")
-      (let* ((base-scm (path-expand (string-append prefix "/base.scm") libdir))
-             (base-o1  (path-expand (string-append prefix "/base.o1") libdir))
+      (let* ((base-o1  (path-expand (string-append prefix "/base.o1") libdir))
              (base-r0  (path-expand (string-append prefix "/base~0.o1") libdir))
-             (top-scm  (path-expand (string-append prefix "/top.scm") libdir))
              (top-o1   (path-expand (string-append prefix "/top.o1") libdir))
              (top-r0   (path-expand (string-append prefix "/top~0.o1") libdir)))
-        ;; 1. Fresh build emits source loader `.scm` and native `~0.o1`, never loader `.o1`.
+        ;; 1. Fresh build emits native loader `.o1` and runtime `~0.o1` artifacts.
         (with-output-to-string
           (lambda ()
             (make '("base" "top") srcdir: srcdir libdir: libdir bindir: bindir parallelize: 2)))
-        (check (file-exists? base-scm) => #t)
+        (check (file-exists? base-o1) => #t)
         (check (file-exists? base-r0) => #t)
-        (check (file-exists? base-o1) => #f)
-        (check (file-exists? top-scm) => #t)
+        (check (file-exists? top-o1) => #t)
         (check (file-exists? top-r0) => #t)
-        (check (file-exists? top-o1) => #f)
-        ;; 1b. Parallel `compile-module-source` emits compact `write-scheme-forms` (no pretty-print bloat).
+        ;; 1b. Parallel `compile-module-source` emits compact one-line-per-form `.scm`.
         (let ((base-r0-scm (path-expand (string-append prefix "/base~0.scm") libdir)))
           (check (file-exists? base-r0-scm) => #t)
           (check (string-contains (read-file-string base-r0-scm) "\n  (define ") => #f))
-        ;; 2. Stale pre-existing loader `.o1` is purged on recompile so it cannot shadow `.scm`.
-        (write-file-string top-o1 "stale-object")
-        (check (file-exists? top-o1) => #t)
-        (with-output-to-string
-          (lambda ()
-            (make '("base" "top") srcdir: srcdir libdir: libdir bindir: bindir parallelize: 2 force: #t)))
-        (check (file-exists? top-o1) => #f)
-        (check (file-exists? top-scm) => #t)
-        ;; 3. Fresh gxi loads source loader `.scm` -> native `~0.o1` cleanly.
+        ;; 2. Fresh gxi loads compiled loader `.o1` -> native `~0.o1` cleanly.
         (let* ((p (open-process
                    [path: (path-expand "~~bin/gxi")
                     stderr-redirection: #t
@@ -1453,10 +1441,10 @@ END
           (close-port p)
           (check st => 0)
           (check out => "42"))
-        ;; 4. make-clean removes source loader `.scm` alongside `.ssi` and `~0.o1`.
+        ;; 3. make-clean removes compiled loader `.o1` alongside `.ssi` and `~0.o1`.
         (make-clean '("base" "top") srcdir: srcdir libdir: libdir bindir: bindir)
-        (check (file-exists? base-scm) => #f)
-        (check (file-exists? top-scm) => #f)
+        (check (file-exists? base-o1) => #f)
+        (check (file-exists? top-o1) => #f)
         (check (file-exists? top-r0) => #f)))))
 
 (def (test-parallel-syntactic-discovery-and-pool-teardown)
@@ -1626,8 +1614,8 @@ END
       (test-gsc-pool-compile-file))
     (test-case "syntactic dependency discovery purity, soundness, and .ssi certification"
       (test-syntactic-dependency-purity))
-    (test-case "source-evaluated module loader stubs skip native .o1 and purge stale objects"
-      (test-source-loader-stub))
+    (test-case "compiled module loader stubs emit native .o1 and clean cleanly"
+      (test-compiled-loader-stub))
     (test-case "parallel syntactic discovery with mixed fallback and early gxc-pool teardown"
       (test-parallel-syntactic-discovery-and-pool-teardown))
     (test-case "force: #t bypasses discovery, Stage-0, and native .o1 CAS"

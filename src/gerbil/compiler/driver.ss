@@ -3163,13 +3163,9 @@ namespace: gxc
             ['begin '(##meta-info cc-options "-D___SINGLE_HOST -D___SINGLE_HOST_LIMIT=4096")
                     runtime-code]
             runtime-code)))
-      ;; Module dependency loaders (`::generate-loader`) emit only one-shot
-      ;; `(load-module ...)` glue with no user code or loops; keep them as
-      ;; source `.scm` so `load-module` evaluates them directly without native
-      ;; object compilation or dynamic-linker load overhead.
       (parameterize ((current-compile-gsc-options #f)
                      (current-compile-debug #f))
-        (compile-scm-file scmrt loader-code #f #f #f #f))
+        (compile-scm-file scmrt loader-code))
       (replace-output-file scms
         (lambda (tmp)
           (if runtime-code?
@@ -3368,37 +3364,26 @@ namespace: gxc
       (write form)
       (newline))))
 
-;; Remove any stale compiled objects corresponding to a source-only `.scm`
-;; section so `load-module` cannot shadow the fresh `.scm` on equal mtime.
-(def (remove-stale-compiled-objects! (scm-path : :string))
-  (when (string-suffix? ".scm" scm-path)
-    (let (base (substring scm-path 0 (fx- (string-length scm-path) 4)))
-      (let lp ((n 1))
-        (let (obj (string-append base ".o" (number->string n)))
-          (when (file-exists? obj)
-            (with-catch void (lambda () (delete-file obj)))
-            (let (dsym (string-append obj ".dSYM"))
-              (when (file-exists? dsym)
-                (with-catch void (lambda () (delete-file-or-directory dsym #t)))))
-            (lp (fx1+ n))))))))
-
 ;; The object file goes in output-dir, or next to path.
-(def (compile-scm-file path code (phi? #f) (inline? phi?) (output-dir #f) (native? #t))
+(def (compile-scm-file path code (phi? #f) (inline? phi?) (output-dir #f))
   (verbose "compile " path)
   (let ((decl `(declare
                  (block)
                  (standard-bindings)
                  (extended-bindings)
                  ,@(if inline? '((inlining-limit 200)) '())))
-        ;; `compile-module-source` sets `keep-scm: #t` only to retain intermediate
-        ;; `.scm` files for Stage-1 native workers while binding
-        ;; `current-compile-native-job-collector`; keep compact `write-scheme-forms`
-        ;; for that path while preserving `pretty-print` for `-S`, `-keep-scm`,
+        ;; Emit compact one-line-per-form Scheme for C target builds when debug
+        ;; info is disabled and either Stage-1 native workers own the `.scm`
+        ;; (`current-compile-native-job-collector`) or `keep-scm` is off.
+        ;; Preserve `pretty-print` for debug builds, explicit `-keep-scm` / `-S`,
         ;; JS targets, and bootstrap regeneration.
-        (emit (if (and (native-phase-section?)
+        (emit (if (and (eq? (current-compilation-target) 'C)
+                       (not (current-compile-debug))
                        (or (current-compile-native-job-collector)
                            (not (current-compile-keep-scm))))
-                write-scheme-forms
+                (lambda (form)
+                  (write form)
+                  (newline))
                 pretty-print)))
     (with-output-to-scheme-file path
       (lambda ()
@@ -3406,15 +3391,12 @@ namespace: gxc
         (emit code))))
   ;; Only target C has objects. For js the code of a module stays Scheme: -exe or a loader
   ;; makes the JavaScript, and the compiler runs the code of the macros from the .scm.
-  (cond
-   ((and native? (native-phase-section?))
+  (when (native-phase-section?)
     (let (job (make-native-compile-job path phi? output-dir))
       (cond
        ((current-compile-native-job-collector) => (cut <> job))
        ((current-compile-parallel) (queue-native-compile-job! job))
-       (else (execute-native-compile-job! job)))))
-   ((not native?)
-    (remove-stale-compiled-objects! path))))
+       (else (execute-native-compile-job! job))))))
 
 (def (gsc-link-options (phi? #f))
   (let lp ((rest (current-compile-gsc-options)) (opts []))

@@ -30,13 +30,6 @@
             (displayln (cas-gxtest-format-receipt)))))))
   (void))
 
-(def (gxtest-child-env)
-  => List
-  (cons "GERBIL_GXTEST_CHILD=1"
-        (map (lambda (e) (string-append (car e) "=" (cdr e)))
-             (filter (lambda (e) (not (string=? (car e) "GERBIL_GXTEST_CHILD")))
-                     (get-environment-variables)))))
-
 (def (features->list features)
   (map string->symbol (string-split features #\,)))
 
@@ -117,20 +110,34 @@
      ...])
   (def failures [])
   (def output-lock (make-mutex 'gxtest-output))
-  (def (emit-bytes! (bv : :u8vector))
-    (when (fx> (u8vector-length bv) 0)
-      (with-lock output-lock
-        (lambda ()
-          (write-u8vector bv (current-output-port))
-          (force-output)))))
-  (def (relay-output (child : Process) (file : :string) (capture-port :? :port := #f))
+  (def (emit-prefixed-bytes! (file : :string) (bv : :u8vector))
+    (let ((len (u8vector-length bv)))
+      (when (fx> len 0)
+        (let ((prefix (string-append "[" file "] "))
+              (out    (open-output-u8vector)))
+          (let ((prefix-bv (string->utf8 prefix)))
+            (let lp ((start 0) (i 0))
+              (cond
+               ((fx>= i len)
+                (when (fx> i start)
+                  (write-u8vector prefix-bv out)
+                  (write-subu8vector bv start i out)
+                  (write-u8 10 out)))
+               ((fx= (u8vector-ref bv i) 10)
+                (write-u8vector prefix-bv out)
+                (write-subu8vector bv start i out)
+                (write-u8 10 out)
+                (lp (fx1+ i) (fx1+ i)))
+               (else
+                (lp start (fx1+ i))))))
+          (let ((prefixed (get-output-u8vector out)))
+            (with-lock output-lock
+              (lambda ()
+                (write-u8vector prefixed (current-output-port))
+                (force-output))))))))
+  (def (relay-output (child : Process) (file : :string))
     (def prefix (string-append "[" file "] "))
-    (def prefix-bv (string->utf8 prefix))
     (def (emit! (bytes : :u8vector))
-      (when capture-port
-        (write-u8vector prefix-bv capture-port)
-        (write-u8vector bytes capture-port)
-        (write-u8 10 capture-port))
       (with-lock output-lock
         (lambda ()
           (display prefix)
@@ -159,7 +166,6 @@
         (displayln "ERROR MODULE " file " " detail)
         (force-output))))
   (def cas-on? (gxtest-cas-enabled? cgroup))
-  (def child-env (and cas-on? (gxtest-child-env)))
   (def uncached-runs 0)
   (def (active-cas-ctx (cas-ctx :? GxtestCasContext))
     (and cas-ctx
@@ -176,43 +182,31 @@
                   (pre-key  (and file-ctx
                                  (with-catch (lambda (_) #f)
                                    (lambda ()
-                                     (cas-gxtest-pass-key file-ctx file filter features verbosity global? 'isolated)))))
+                                     (cas-gxtest-pass-key file-ctx file filter features verbosity global?)))))
                   (hit-bv   (and file-ctx pre-key
                                  (cas-gxtest-lookup-pass file-ctx pre-key lease))))
              (if hit-bv
-               (emit-bytes! hit-bv)
-               (let (cap-port (and file-ctx pre-key (open-output-u8vector)))
-                 (using (child (if child-env
-                                 (start-process! program [options ... "--" file]
-                                   gxexec: #t cgroup: cgroup
-                                   environment: child-env
-                                   stdin-redirection: #f stderr-to-stdout: #t)
-                                 (start-process! program [options ... "--" file]
-                                   gxexec: #t cgroup: cgroup
-                                   stdin-redirection: #f stderr-to-stdout: #t))
-                               : Process)
-                   (unwind-protect!
-                     (begin
-                       (relay-output child file cap-port)
-                       (using (result (child.wait) : ProcessExit)
-                         (cond
-                          (result.signal (failed! file (string-append "signal " (number->string result.signal))))
-                          ((not (eqv? result.code 0))
-                           (failed! file (string-append "exit status " (number->string result.code))))
-                          ((and file-ctx pre-key cap-port)
-                           (let (post-key
-                                 (with-catch (lambda (_) #f)
-                                   (lambda ()
-                                     (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context file-ctx)
-                                                          file filter features verbosity global? 'isolated))))
-                             (cas-gxtest-publish-pass! file-ctx pre-key post-key file
-                                                       (get-output-u8vector cap-port) lease))))))
-                     (begin
-                       ;; Uncached child may mutate shared fixtures, compiled modules,
-                       ;; external libraries, or extra inputs; refresh subsequent tasks.
-                       (with-lock output-lock
-                         (lambda () (set! uncached-runs (fx1+ uncached-runs))))
-                       (child.close)))))))
+               (emit-prefixed-bytes! file hit-bv)
+               ;; On miss, the child `gxtest` runs the module with Layer-2 expansion
+               ;; CAS and publishes the unified unprefixed Layer-1 pass receipt.
+               (using (child (start-process! program [options ... "--" file]
+                               gxexec: #t cgroup: cgroup
+                               stdin-redirection: #f stderr-to-stdout: #t)
+                             : Process)
+                 (unwind-protect!
+                   (begin
+                     (relay-output child file)
+                     (using (result (child.wait) : ProcessExit)
+                       (cond
+                        (result.signal (failed! file (string-append "signal " (number->string result.signal))))
+                        ((not (eqv? result.code 0))
+                         (failed! file (string-append "exit status " (number->string result.code)))))))
+                   (begin
+                     ;; Uncached child may mutate shared fixtures, compiled modules,
+                     ;; external libraries, or extra inputs; refresh subsequent tasks.
+                     (with-lock output-lock
+                       (lambda () (set! uncached-runs (fx1+ uncached-runs))))
+                     (child.close))))))
            (catch (e)
              (failed! file (exception->string e)))))))
     (wg-wait! wg))
@@ -258,8 +252,7 @@
                     (let (rx (compile-rx filter))
                       (lambda (sym) (rx-match? rx (if (symbol? sym) (symbol->string sym) sym))))
                     (lambda (sym) #t)))
-         (cas-on? (gxtest-cas-enabled? #f))
-         (child?  (and (getenv "GERBIL_GXTEST_CHILD" #f) #t)))
+         (cas-on? (gxtest-cas-enabled? #f)))
     (if (not cas-on?)
       (begin
         (ensure-expander-loaded!)
@@ -271,52 +264,43 @@
         (let (rc
               (cas-with-lease store
                 (lambda (lease)
-                  (let (cas-ctx (make-gxtest-cas-context store))
-                    (if child?
-                      ;; Isolated child: parent already handles Layer 1 pass-receipt CAS;
-                      ;; child leverages Layer 2 expansion CAS with ZERO expander load on hit!
-                      (let* ((harness (prepare-harness files allow verbosity cas-ctx lease features ensure-expander-loaded!))
-                             (result  (test-run! harness)))
-                        (display-test-result result)
-                        (if (test-result-ok? result) 0 42))
-                      ;; Direct serial invocation: Layer 1 pass-receipt CAS (zero expander load on hit!)
-                      ;; + Layer 2 expansion CAS (zero expander load on hit!) on miss.
-                      (let ((orig-out (current-output-port))
-                            (all-ok?  #t))
-                        (for (file files)
-                          (let* ((pre-key (with-catch (lambda (_) #f)
+                  (let ((cas-ctx  (make-gxtest-cas-context store))
+                        (orig-out (current-output-port))
+                        (all-ok?  #t))
+                    (for (file files)
+                      (let* ((pre-key (with-catch (lambda (_) #f)
+                                        (lambda ()
+                                          (cas-gxtest-pass-key cas-ctx file filter features verbosity global?))))
+                             (hit-bv  (and pre-key (cas-gxtest-lookup-pass cas-ctx pre-key lease))))
+                        (if hit-bv
+                          (begin
+                            (when (fx> (u8vector-length hit-bv) 0)
+                              (write-u8vector hit-bv orig-out)
+                              (force-output orig-out)))
+                          (let* ((cap-port (open-output-u8vector))
+                                 (res      #f))
+                            (unwind-protect
+                              (parameterize ((current-output-port cap-port))
+                                (let ((harness (prepare-harness [file] allow verbosity cas-ctx lease features ensure-expander-loaded!)))
+                                  (set! res (test-run! harness))
+                                  (display-test-result res)))
+                              (let (bv (get-output-u8vector cap-port))
+                                (when (fx> (u8vector-length bv) 0)
+                                  (write-u8vector bv orig-out)
+                                  (force-output orig-out))
+                                (if (and res (test-result-ok? res))
+                                  (when pre-key
+                                    (let (post-key
+                                          (with-catch (lambda (_) #f)
                                             (lambda ()
-                                              (cas-gxtest-pass-key cas-ctx file filter features verbosity global?))))
-                                 (hit-bv  (and pre-key (cas-gxtest-lookup-pass cas-ctx pre-key lease))))
-                            (if hit-bv
-                              (begin
-                                (when (fx> (u8vector-length hit-bv) 0)
-                                  (write-u8vector hit-bv orig-out)
-                                  (force-output orig-out)))
-                              (let* ((cap-port (open-output-u8vector))
-                                     (res      #f))
-                                (unwind-protect
-                                  (parameterize ((current-output-port cap-port))
-                                    (let ((harness (prepare-harness [file] allow verbosity cas-ctx lease features ensure-expander-loaded!)))
-                                      (set! res (test-run! harness))
-                                      (display-test-result res)))
-                                  (let (bv (get-output-u8vector cap-port))
-                                    (when (fx> (u8vector-length bv) 0)
-                                      (write-u8vector bv orig-out)
-                                      (force-output orig-out))
-                                      (if (and res (test-result-ok? res))
-                                        (when pre-key
-                                          (let (post-key
-                                                (with-catch (lambda (_) #f)
-                                                  (lambda ()
-                                                    (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context cas-ctx)
-                                                                         file filter features verbosity global?))))
-                                            (cas-gxtest-publish-pass! cas-ctx pre-key post-key file bv lease)))
-                                        (set! all-ok? #f))
-                                      ;; Uncached test execution may mutate shared fixtures, compiled modules,
-                                      ;; or external libraries; refresh memo tables before the next file.
-                                      (set! cas-ctx (cas-gxtest-fresh-memo-context cas-ctx))))))))
-                        (if all-ok? 0 42)))))))
+                                              (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context cas-ctx)
+                                                                   file filter features verbosity global?))))
+                                      (cas-gxtest-publish-pass! cas-ctx pre-key post-key file bv lease)))
+                                  (set! all-ok? #f))
+                                ;; Uncached test execution may mutate shared fixtures, compiled modules,
+                                ;; or external libraries; refresh memo tables before the next file.
+                                (set! cas-ctx (cas-gxtest-fresh-memo-context cas-ctx))))))))
+                    (if all-ok? 0 42)))))
           (gxtest-maybe-emit-receipt!)
           rc)))))
 
@@ -357,8 +341,9 @@
                       (ensure-expander :? :procedure := #f))
   => TestHarness
   (let* ((modules
-          (for/fold (r []) (file files : :string)
-            (cons (prepare-module file allow? cas-ctx lease features ensure-expander) r)))
+          (reverse!
+           (for/fold (r []) (file files : :string)
+             (cons (prepare-module file allow? cas-ctx lease features ensure-expander) r))))
          (desc
           (object->string files))
          (config
