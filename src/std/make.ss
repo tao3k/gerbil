@@ -695,13 +695,12 @@ TODO:
                               (ld    (vector-ref req 8)))
                           (current-directory dir)
                           (let ((r (compile-file scm
-                                     options: opts
+                                     options: (cons (list 'module-ref (string->symbol stem))
+                                                    (cons (list 'linker-name o1nm) opts))
                                      output: out
                                      cc-options: cc
                                      ld-options-prelude: ldp
-                                     ld-options: ld
-                                     module-ref: (string->symbol stem)
-                                     linker-name: o1nm)))
+                                     ld-options: ld)))
                             (if r 'ok '(err \"compile-file returned #f\"))))))))
                (write res __proto) (newline __proto) (force-output __proto)
                (lp)))))))")
