@@ -107,6 +107,18 @@
 (def (has-static-includes? build-spec)
   (ormap (match <> ([static-include: _] #t) (else #f)) build-spec))
 
+(def (spec-option-values opt spec)
+  ;; Walk spec elements one at a time so non-pair clauses such as
+  ;; (extra-inputs: ...) do not misalign "-cc-options" / "-ld-options" pairs.
+  (let lp ((rest (if (pair? spec) (cdr spec) [])) (acc []))
+    (match rest
+      ([k v . more]
+       (if (equal? k opt)
+         (lp more (if (and (string? v) (not (string-empty? v))) (cons v acc) acc))
+         (lp (cons v more) acc)))
+      (else
+       (if (null? acc) #f (string-join (reverse acc) " "))))))
+
 (def (module-cc-options-table stdlib-spec static-includes?)
   (let ((base (if static-includes?
                 (string-append "-I " (gerbil-static-dir))
@@ -114,8 +126,8 @@
         (tbl (make-hash-table)))
     (for-each
       (lambda (spec)
-        (let (cc (pget "-cc-options" (cdr spec)))
-          (when (and cc (not (string-empty? cc)))
+        (let (cc (spec-option-values "-cc-options" (cdr spec)))
+          (when cc
             (hash-put! tbl
                        (static-file-path (static-module-scm-file (car spec)))
                        (if (string-empty? base)
@@ -126,8 +138,8 @@
 
 (def (write-module-build-options spec)
   (let* ((path (static-file-path (file-replace-extension (static-module-scm-file (car spec)) ".ldd")))
-         (cc (pget "-cc-options" (cdr spec)))
-         (flags (pget "-ld-options" (cdr spec)))
+         (cc (spec-option-values "-cc-options" (cdr spec)))
+         (flags (spec-option-values "-ld-options" (cdr spec)))
          (options
           (filter
            (lambda (arg)
