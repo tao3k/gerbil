@@ -116,16 +116,25 @@
         (lambda (e)
           (if (not fallback-run)
             (raise e)
-            (begin
-              (using (tc (cas-current-toolchain) :- CasToolchain)
-                (fallback-run tc.gsc-path
-                              [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
-                               rt-opts ...
-                               "-module-ref" stem
-                               "-linker-name" o1-name
-                               "-o" o1-dest
-                               compile-opts ...
-                               scm-path]))
+            (let* ((dir    (path-directory o1-dest))
+                   (tmp-o1 (path-expand (string-append "." o1-name "."
+                                                       (number->string (cas-getpid)) "."
+                                                       (number->string (random-integer 1000000)) ".tmp")
+                                        dir)))
+              (unwind-protect
+                (begin
+                  (using (tc (cas-current-toolchain) :- CasToolchain)
+                    (fallback-run tc.gsc-path
+                                  [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                   rt-opts ...
+                                   "-module-ref" stem
+                                   "-linker-name" o1-name
+                                   "-o" tmp-o1
+                                   compile-opts ...
+                                   scm-path]))
+                  (rename-file tmp-o1 o1-dest #t))
+                (when (file-exists? tmp-o1)
+                  (with-catch void (lambda () (delete-file tmp-o1)))))
               'healed-fallback)))
         (lambda ()
           (let (store (open-cas-store))
@@ -415,6 +424,8 @@
   (let (store (open-cas-store))
     (cas-with-lease store
       (lambda (_lease)
-        (unwind-protect
-          (thunk)
-          (with-catch void (lambda () (cas-stat-cache-flush! store))))))))
+        (cas-with-projection-session
+          (lambda ()
+            (unwind-protect
+              (thunk)
+              (with-catch void (lambda () (cas-stat-cache-flush! store))))))))))

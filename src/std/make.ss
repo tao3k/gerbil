@@ -452,10 +452,6 @@ TODO:
                   (stem    (path-strip-extension (path-strip-directory full)))
                   (o1-name (string-append stem ".o1"))
                   (o1-path (path-expand o1-name dir))
-                  (tmp-o1  (path-expand (string-append "." o1-name "."
-                                                       (number->string (##os-getpid)) "."
-                                                       (number->string (random-integer 1000000)) ".tmp")
-                                        dir))
                   (rt-opts (let lp ((rest options :- List) (acc '() :- List))
                              (if (and (pair? rest) (string? (car rest)) (string-prefix? "-:" (car rest)))
                                (lp (cdr rest) (cons (car rest) acc))
@@ -464,14 +460,9 @@ TODO:
                              (if (and (pair? rest) (string? (car rest)) (string-prefix? "-:" (car rest)))
                                (lp (cdr rest))
                                rest))))
-             (unwind-protect
-               (begin
-                 ((vector-ref cas-ops 3) full tmp-o1 stem o1-name rt-opts c-opts
-                  srcdir libdir run)
-                 (__purge-shadow-o2+! dir stem)
-                 (rename-file tmp-o1 o1-path #t))
-               (when (file-exists? tmp-o1)
-                 (with-catch void (lambda () (delete-file tmp-o1)))))))
+             ((vector-ref cas-ops 3) full o1-path stem o1-name rt-opts c-opts
+              srcdir libdir run)
+             (__purge-shadow-o2+! dir stem)))
          (if run
            (execute-native-compile-job! job run)
            (execute-native-compile-job! job))))

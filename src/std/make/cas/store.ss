@@ -649,24 +649,35 @@ END-C
     (write-os-lease-file! store.tmp-dir lease '())
     lease))
 
+(def (append-os-lease-pins! (lease : CasLease) (added-keys : List))
+  => :void
+  (when (and lease.os-path (pair? added-keys))
+    (with-catch void
+      (lambda ()
+        (let (port (open-output-file [path: lease.os-path append: #t create: 'maybe]))
+          (unwind-protect
+            (begin
+              (write (cons 'pin added-keys) port)
+              (newline port)
+              (force-output port))
+            (close-port port))))))
+  (void))
+
 (def (cas-lease-pin-many! (lease :? CasLease) (new-keys : List)
                           store: (store :? CasStore := #f))
   => :void
   (when (and lease (pair? new-keys))
     (using (l lease :- CasLease)
-      (let (keys
-            (with-deferred-mutex l.mx
-              (let (added? #f)
-                (for-each
-                  (lambda (k)
-                    (when (and (string? k) (not (hash-key? l.pinned k)))
-                      (hash-put! l.pinned k #t)
-                      (set! added? #t)))
-                  new-keys)
-                (and added? (hash-keys l.pinned)))))
-        (when (and (pair? keys) l.os-path)
-          (write-os-lease-file! (if store store.tmp-dir (path-directory l.os-path))
-                                l keys)))))
+      (with-deferred-mutex l.mx
+        (let (added '())
+          (for-each
+            (lambda (k)
+              (when (and (string? k) (not (hash-key? l.pinned k)))
+                (hash-put! l.pinned k #t)
+                (set! added (cons k added))))
+            new-keys)
+          (when (and (pair? added) l.os-path)
+            (append-os-lease-pins! l (reverse added)))))))
   (void))
 
 (def (cas-lease-pin! (lease :? CasLease) (key : :string)
@@ -935,17 +946,15 @@ END-C
             (with-deferred-mutex sh.mx (hash-remove! sh.blob-set digest))
             #f))))))
 
-(def (cas-put-bytes! (store : CasStore)
-                     (bytes : :u8vector)
-                     executable?: (executable? : :boolean := #f)
-                     expected-digest: (expected-digest :? :string := #f)
-                     lease: (lease :? CasLease := #f))
+(def (put-bytes-with-digest! (store       : CasStore)
+                             (bytes       : :u8vector)
+                             (dig         : :string)
+                             (executable? : :boolean)
+                             (lease       :? CasLease))
   => :string
-  (let* ((dig      (cas-sha256-hex-bytes bytes))
-         (expected (u8vector-length bytes)))
-    (when (and expected-digest (not (string=? dig expected-digest)))
-      (raise-cas-digest-mismatch 'cas-put-bytes! expected-digest dig))
-    (cas-lease-pin! lease dig store: store)
+  (let ((expected (u8vector-length bytes)))
+    (when lease
+      (cas-lease-pin! lease dig store: store))
     (let* ((bp       (cas-blob-path store dig))
            (present? (cas-has-blob? store dig))
            (dedup-ok?
@@ -983,6 +992,17 @@ END-C
                       dig)
                     (unless done? (safe-unlink! tmp)))
                   :string))))))))
+
+(def (cas-put-bytes! (store : CasStore)
+                     (bytes : :u8vector)
+                     executable?: (executable? : :boolean := #f)
+                     expected-digest: (expected-digest :? :string := #f)
+                     lease: (lease :? CasLease := #f))
+  => :string
+  (let (dig (cas-sha256-hex-bytes bytes))
+    (when (and expected-digest (not (string=? dig expected-digest)))
+      (raise-cas-digest-mismatch 'cas-put-bytes! expected-digest dig))
+    (put-bytes-with-digest! store bytes dig executable? lease)))
 
 (def (cas-put-file! (store    : CasStore)
                     (src-path : :string)
@@ -1035,46 +1055,60 @@ END-C
   => CasManifest
   (unless (cas-valid-hex-key? action-key)
     (error "invalid CAS hex action key" action-key))
-  (cas-lease-pin! lease action-key store: store)
-  (let (entries
-        (map
-         (lambda (item)
-           (cond
-            ((and (vector? item) (fx= (vector-length item) 4))
-             (let (dig (: (vector-ref item 1) :string))
-               (unless (cas-has-blob? store dig)
-                 (raise-cas-missing-blob 'cas-publish-manifest! dig))
-               (cas-lease-pin! lease dig store: store)
-               item))
-            ((cas-entry-inline? item)
-             (let ((dig    (: (vector-ref item 1) :string))
-                   (actual (cas-sha256-hex-bytes (: (vector-ref item 4) :u8vector))))
-               (unless (string=? actual dig)
-                 (raise-cas-digest-mismatch 'cas-publish-manifest! dig actual))
-               item))
-            ((and (pair? item) (string? (car item)) (u8vector? (cdr item)))
-             (let* ((bv  (: (cdr item) :u8vector))
-                    (sz  (u8vector-length bv))
-                    (dig (cas-sha256-hex-bytes bv)))
-               (if (fx<= sz +cas-inline-max-bytes+)
-                 (vector (car item) dig sz #f bv)
-                 (begin
-                   (cas-put-bytes! store bv expected-digest: dig lease: lease)
-                   (vector (car item) dig sz #f)))))
-            ((and (pair? item) (string? (car item)) (string? (cdr item)))
-             (let* ((src   (: (cdr item) :string))
-                    (bv    (read-file-u8vector src))
-                    (sz    (u8vector-length bv))
-                    (exec? (= (ffi-cas-is-executable src) 1))
-                    (dig   (cas-sha256-hex-bytes bv)))
-               (if (fx<= sz +cas-inline-max-bytes+)
-                 (vector (car item) dig sz exec? bv)
-                 (begin
-                   (cas-put-bytes! store bv executable?: exec? expected-digest: dig lease: lease)
-                   (vector (car item) dig sz exec?)))))
-            (else
-             (error "invalid CAS output descriptor" item))))
-         outputs))
+  (let* ((pin-keys (list action-key))
+         (pending-puts '())
+         (entries
+          (map
+           (lambda (item)
+             (cond
+              ((and (vector? item) (fx= (vector-length item) 4))
+               (let (dig (: (vector-ref item 1) :string))
+                 (unless (cas-has-blob? store dig)
+                   (raise-cas-missing-blob 'cas-publish-manifest! dig))
+                 (set! pin-keys (cons dig pin-keys))
+                 item))
+              ((cas-entry-inline? item)
+               (let ((dig    (: (vector-ref item 1) :string))
+                     (actual (cas-sha256-hex-bytes (: (vector-ref item 4) :u8vector))))
+                 (unless (string=? actual dig)
+                   (raise-cas-digest-mismatch 'cas-publish-manifest! dig actual))
+                 item))
+              ((and (pair? item) (string? (car item)) (u8vector? (cdr item)))
+               (let* ((bv  (: (cdr item) :u8vector))
+                      (sz  (u8vector-length bv))
+                      (dig (cas-sha256-hex-bytes bv)))
+                 (if (fx<= sz +cas-inline-max-bytes+)
+                   (vector (car item) dig sz #f bv)
+                   (begin
+                     (set! pin-keys (cons dig pin-keys))
+                     (set! pending-puts (cons (vector bv dig #f) pending-puts))
+                     (vector (car item) dig sz #f)))))
+              ((and (pair? item) (string? (car item)) (string? (cdr item)))
+               (let* ((src   (: (cdr item) :string))
+                      (bv    (read-file-u8vector src))
+                      (sz    (u8vector-length bv))
+                      (exec? (= (ffi-cas-is-executable src) 1))
+                      (dig   (cas-sha256-hex-bytes bv)))
+                 (if (fx<= sz +cas-inline-max-bytes+)
+                   (vector (car item) dig sz exec? bv)
+                   (begin
+                     (set! pin-keys (cons dig pin-keys))
+                     (set! pending-puts (cons (vector bv dig exec?) pending-puts))
+                     (vector (car item) dig sz exec?)))))
+              (else
+               (error "invalid CAS output descriptor" item))))
+           outputs)))
+    ;; Pin action-key and all external blob digests in one batched O(1) lease append
+    ;; strictly BEFORE writing blobs or manifest to disk.
+    (cas-lease-pin-many! lease (reverse pin-keys) store: store)
+    (for-each
+      (lambda (spec)
+        (put-bytes-with-digest! store
+                                (: (vector-ref spec 0) :u8vector)
+                                (: (vector-ref spec 1) :string)
+                                (: (vector-ref spec 2) :boolean)
+                                #f))
+      (reverse pending-puts))
     (using (sh (cas-shard-for store action-key) :- CasShard)
       (let* ((eff-tier (if (file-exists? (cas-manifest-path store action-key 'tenured))
                          'tenured
@@ -1168,7 +1202,6 @@ END-C
   (if (not (cas-valid-hex-key? action-key))
     #f
     (using (sh (cas-shard-for store action-key) :- CasShard)
-      (cas-lease-pin! lease action-key store: store)
       (let* ((cached (with-deferred-mutex sh.mx (hash-get sh.man-cache action-key)))
              (found
               (cond
@@ -1198,8 +1231,7 @@ END-C
                                 (and (not (cas-entry-inline? e))
                                      (: (vector-ref e 1) :string)))
                               man.outputs))
-              (when (pair? ext-digs)
-                (cas-lease-pin-many! lease ext-digs store: store)))
+              (cas-lease-pin-many! lease (cons action-key ext-digs) store: store))
             (:- (let lp ((outs man.outputs :- List))
                   (if (null? outs)
                     (begin
@@ -1474,17 +1506,31 @@ END-C
               (with-catch
                (lambda (_) (reap! lp))
                (lambda ()
-                 (match (call-with-input-file lp read)
-                   (['gerbil-cas-lease . plist]
-                    (let ((pid  (plist-find-key plist pid:))
-                          (pins (or (plist-find-key plist pins:) '())))
-                      (if (and (fixnum? pid) (= (ffi-cas-pid-alive pid) 1))
-                        (begin
-                          (set! live-count (fx1+ live-count))
-                          (for-each (lambda (k) (when (string? k) (hash-put! pinned-keys k #t)))
-                                    pins))
-                        (reap! lp))))
-                   (else (reap! lp))))))))
+                 (call-with-input-file lp
+                   (lambda (port)
+                     (match (read port)
+                       (['gerbil-cas-lease . plist]
+                        (let ((pid  (plist-find-key plist pid:))
+                              (pins (or (plist-find-key plist pins:) '())))
+                          (if (and (fixnum? pid) (= (ffi-cas-pid-alive pid) 1))
+                            (begin
+                              (set! live-count (fx1+ live-count))
+                              (for-each (lambda (k) (when (string? k) (hash-put! pinned-keys k #t)))
+                                        pins)
+                              ;; Read any subsequent O(1) appended `(pin k1 k2 ...)` entries;
+                              ;; gracefully tolerate a truncated trailing line after an abrupt crash.
+                              (with-catch void
+                                (lambda ()
+                                  (let rlp ()
+                                    (let (form (read port))
+                                      (unless (eof-object? form)
+                                        (when (and (pair? form) (eq? (car form) 'pin))
+                                          (for-each
+                                            (lambda (k) (when (string? k) (hash-put! pinned-keys k #t)))
+                                            (cdr form)))
+                                        (rlp)))))))
+                            (reap! lp))))
+                       (else (reap! lp))))))))))
         (directory-files [path: store.leases-dir ignore-hidden: 'dot-and-dot-dot])))
     (values pinned-keys live-count reclaimed-dead)))
 

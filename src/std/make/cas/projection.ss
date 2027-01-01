@@ -17,6 +17,7 @@
   cas-stage0-lookup!
   cas-stage0-commit!
   expected-module-relpaths-from-stage0
+  cas-with-projection-session
   cas-projection-record-module!
   cas-projection-reconcile-buildspec!
   cas-projection-stats)
@@ -522,11 +523,20 @@
                                           (write (list 'gerbil-stage0-jobs rel-jobs) p)
                                           (newline p)))))
                              (sorted  (list-sort (lambda (a b) (string<? (car a) (car b))) pairs)))
-                         (cas-publish-manifest! store post-akey
-                                                (cons (cons "__stage0_jobs__.sexp" jobs-bv) sorted)
-                                                meta: [kind: 'stage0 id: mod-id prefix: pkg-prefix]
-                                                lease: lease
-                                                detect-drift?: (cas-refresh-mode?))
+                         (let (man (cas-publish-manifest! store post-akey
+                                                          (cons (cons "__stage0_jobs__.sexp" jobs-bv) sorted)
+                                                          meta: [kind: 'stage0 id: mod-id prefix: pkg-prefix]
+                                                          lease: lease
+                                                          detect-drift?: (cas-refresh-mode?)))
+                           (using (m man :- CasManifest)
+                             (when (pair? m.outputs)
+                               (for-each
+                                 (lambda (pair entry)
+                                   (cas-record-file-sha256! (: (cdr pair) :string)
+                                                            (: (vector-ref entry 1) :string)
+                                                            store))
+                                 sorted
+                                 (cdr m.outputs)))))
                          post-akey))
                   (let* ((f   (: (car outs) :string))
                          (rel (and (file-exists? f) (relativize-under f libdir))))
@@ -736,6 +746,110 @@
       native-jobs)
     (list-sort string<? (hash-keys tbl))))
 
+(defstruct ProjectionSession
+  ((mx     :- :mutex)
+   (tables :- HashTable)
+   (dirty  :- HashTable))
+  final: #t)
+
+(def current-projection-session (make-parameter #f))
+
+(def (session-norm-libdir (libdir : :string))
+  => :string
+  (with-catch (lambda (_) (path-expand libdir))
+    (lambda () (path-normalize (path-expand libdir)))))
+
+(def (flush-projection-session! (sess : ProjectionSession))
+  => :void
+  (let (pending
+        (with-lock sess.mx
+          (lambda ()
+            (let (acc '())
+              (hash-for-each
+                (lambda (nlib _)
+                  (let (outer (hash-get sess.tables nlib))
+                    (when outer
+                      (set! acc (cons (cons nlib outer) acc)))))
+                sess.dirty)
+              (hash-clear! sess.dirty)
+              acc))))
+    (for-each
+      (lambda (pair)
+        (let ((nlib  (: (car pair) :string))
+              (outer (: (cdr pair) HashTable)))
+          (with-catch void
+            (lambda ()
+              (with-projection-lock nlib
+                (lambda ()
+                  (write-projection-table-atomic! nlib outer)))))))
+      pending))
+  (void))
+
+;; Scope an in-memory projection ledger session for a single build: loads each
+;; `libdir/.make/cas-projection.sexp` once, updates per-module records in O(1)
+;; memory while unlinking retired phase artifacts immediately, and flushes
+;; atomically on reconcile or abnormal exit via `unwind-protect`.
+(def (cas-with-projection-session (thunk : :procedure))
+  (if (current-projection-session)
+    (thunk)
+    (let (sess (ProjectionSession (make-mutex 'cas-proj-session)
+                                  (make-hash-table)
+                                  (make-hash-table)))
+      (unwind-protect
+        (parameterize ((current-projection-session sess))
+          (thunk))
+        (flush-projection-session! sess)))))
+
+(def (apply-projection-record-module! (outer         : HashTable)
+                                      (libdir        : :string)
+                                      (pk            : :string)
+                                      (mod-id        : :symbol)
+                                      (action-key    :? :string)
+                                      (rel-src       : :string)
+                                      (expected-rels :? List))
+  => List
+  (let* ((disk-rels (collect-module-current-relpaths mod-id libdir))
+         (mtbl      (or (hash-get outer pk)
+                        (let (t (make-hash-table-eq))
+                          (hash-put! outer pk t)
+                          t)))
+         (prev      (hash-get mtbl mod-id))
+         (eff-src   (if (not (string-empty? rel-src))
+                      rel-src
+                      (if prev (: (cadr prev) :string) "")))
+         (prev-rels (if prev (: (caddr prev) List) '()))
+         (keep-rels (or expected-rels disk-rels))
+         (keep-set  (make-hash-table))
+         (removed   (make-hash-table)))
+    (for-each (cut hash-put! keep-set <> #t) keep-rels)
+    ;; Surgically unlink any retired phase artifacts (both recorded `prev-rels`
+    ;; and stale on-disk `mod~*.o1` / `mod~*.scm` files not in `keep-set`!).
+    (for-each
+      (lambda (old-rel)
+        (unless (hash-get keep-set old-rel)
+          (unlink-relpath! libdir (: old-rel :string))
+          (hash-put! removed old-rel #t)))
+      prev-rels)
+    (when expected-rels
+      (for-each
+        (lambda (d-rel)
+          (unless (hash-get keep-set d-rel)
+            (unlink-relpath! libdir (: d-rel :string))
+            (hash-put! removed d-rel #t)))
+        disk-rels))
+    (let (final-rels (if (fx= (hash-length removed) 0)
+                       disk-rels
+                       (filter (lambda (r) (not (hash-get removed r))) disk-rels)))
+      (hash-put! mtbl mod-id [(or action-key "") eff-src
+                              (if expected-rels
+                                (list-sort string<?
+                                           (let ((u (make-hash-table)))
+                                             (for-each (cut hash-put! u <> #t) final-rels)
+                                             (for-each (cut hash-put! u <> #t) expected-rels)
+                                             (hash-keys u)))
+                                final-rels)])
+      final-rels)))
+
 (def (cas-projection-record-module! (libdir     : :string)
                                     (pkg-prefix :? :string)
                                     (mod-id     : :symbol)
@@ -745,47 +859,29 @@
                                     expected-rels: (expected-rels :? List    := #f))
   => List
   (let ((pk      (or pkg-prefix "__root__"))
-        (rel-src (or (and srcdir srcpath (relativize-under srcpath srcdir)) "")))
-    (with-projection-lock libdir
-      (lambda ()
-        ;; Scan on-disk module artifacts strictly INSIDE the projection lock to prevent
-        ;; TOCTOU races against concurrent module materializations or reconcilers.
-        (let* ((disk-rels (collect-module-current-relpaths mod-id libdir))
-               (outer     (read-projection-table libdir))
-               (mtbl      (or (hash-get outer pk)
-                              (let (t (make-hash-table-eq))
-                                (hash-put! outer pk t)
-                                t)))
-               (prev      (hash-get mtbl mod-id))
-               (eff-src   (if (not (string-empty? rel-src))
-                            rel-src
-                            (if prev (: (cadr prev) :string) "")))
-               (prev-rels (if prev (: (caddr prev) List) '()))
-               (keep-rels (or expected-rels disk-rels))
-               (keep-set  (make-hash-table)))
-          (for-each (cut hash-put! keep-set <> #t) keep-rels)
-          ;; Surgically unlink any retired phase artifacts (both recorded `prev-rels`
-          ;; and stale on-disk `mod~*.o1` / `mod~*.scm` files not in `keep-set`!).
-          (for-each
-            (lambda (old-rel)
-              (unless (hash-get keep-set old-rel)
-                (unlink-relpath! libdir (: old-rel :string))))
-            prev-rels)
-          (when expected-rels
-            (for-each
-              (lambda (d-rel)
-                (unless (hash-get keep-set d-rel)
-                  (unlink-relpath! libdir (: d-rel :string))))
-              disk-rels))
-          (let (final-rels (collect-module-current-relpaths mod-id libdir))
-            (hash-put! mtbl mod-id [(or action-key "") eff-src
-                                    (if expected-rels
-                                      (list-sort string<?
-                                                 (let ((u (make-hash-table)))
-                                                   (for-each (cut hash-put! u <> #t) final-rels)
-                                                   (for-each (cut hash-put! u <> #t) expected-rels)
-                                                   (hash-keys u)))
-                                      final-rels)])
+        (rel-src (or (and srcdir srcpath (relativize-under srcpath srcdir)) ""))
+        (raw-sess (current-projection-session)))
+    (if (ProjectionSession? raw-sess)
+      (using (sess raw-sess :- ProjectionSession)
+        (let (nlib (session-norm-libdir libdir))
+          (with-lock sess.mx
+            (lambda ()
+              (let (outer (or (hash-get sess.tables nlib)
+                              (let (loaded (with-projection-lock libdir
+                                             (lambda () (read-projection-table libdir))))
+                                (hash-put! sess.tables nlib loaded)
+                                loaded)))
+                (let (final-rels (apply-projection-record-module!
+                                  outer libdir pk mod-id action-key rel-src expected-rels))
+                  (hash-put! sess.dirty nlib #t)
+                  final-rels))))))
+      (with-projection-lock libdir
+        (lambda ()
+          ;; Scan on-disk module artifacts strictly INSIDE the projection lock to prevent
+          ;; TOCTOU races against concurrent module materializations or reconcilers.
+          (let* ((outer      (read-projection-table libdir))
+                 (final-rels (apply-projection-record-module!
+                              outer libdir pk mod-id action-key rel-src expected-rels)))
             (write-projection-table-atomic! libdir outer)
             final-rels))))))
 
@@ -800,7 +896,8 @@
         (active-src-map   (make-hash-table-eq))
         (pruned-mods      0)
         (all-action-keys  '())
-        (all-blob-digests '()))
+        (all-blob-digests '())
+        (raw-sess         (current-projection-session)))
     (for-each
       (lambda (entry)
         (if (pair? entry)
@@ -814,7 +911,11 @@
       active-module-entries)
     (with-projection-lock libdir
       (lambda ()
-        (let* ((outer (read-projection-table libdir))
+        (let* ((nlib  (and (ProjectionSession? raw-sess) (session-norm-libdir libdir)))
+               (outer (or (and (ProjectionSession? raw-sess)
+                               (using (sess raw-sess :- ProjectionSession)
+                                 (with-lock sess.mx (lambda () (hash-get sess.tables (: nlib :string))))))
+                          (read-projection-table libdir)))
                (mtbl  (or (hash-get outer pk)
                           (let (t (make-hash-table-eq))
                             (hash-put! outer pk t)
@@ -869,7 +970,13 @@
                       rels)))
                 tbl))
             outer)
-          (write-projection-table-atomic! libdir outer))))
+          (write-projection-table-atomic! libdir outer)
+          (when (ProjectionSession? raw-sess)
+            (using (sess raw-sess :- ProjectionSession)
+              (with-lock sess.mx
+                (lambda ()
+                  (hash-put! sess.tables (: nlib :string) outer)
+                  (hash-remove! sess.dirty (: nlib :string)))))))))
     (cas-register-worktree-roots! store libdir (projection-file-path libdir)
                                   all-action-keys all-blob-digests)
     (cas-stat-cache-flush! store)

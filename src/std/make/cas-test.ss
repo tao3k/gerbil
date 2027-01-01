@@ -1682,4 +1682,56 @@
                                  track: 'prod fallback-run: spy-run))
                          (check r3 => 'direct-built)
                          (check (run-process [gxi-bin "-e" (object->string `(load ,o1-2))
-                                              "-e" "(write (direct-ffi-val))"]) => "88")))))))))))
+                                              "-e" "(write (direct-ffi-val))"]) => "88"))))
+
+                   ;; 14. O(1) append-only OS lease pin log (incl. truncated tail recovery) &
+                   ;;     scoped in-memory projection session (deferred flush + error unwind):
+                   (let* ((lstore (open-cas-store (path-expand "cas-lease-log" root)))
+                          (k1     (cas-sha256-hex-string "lease-append-k1"))
+                          (k2     (cas-sha256-hex-string "lease-append-k2"))
+                          (k3     (cas-sha256-hex-string "lease-append-k3"))
+                          (lease  (cas-acquire-lease! lstore)))
+                     (unwind-protect
+                       (begin
+                         (cas-lease-pin-many! lease [k1 k2] store: lstore)
+                         (cas-lease-pin! lease k3 store: lstore)
+                         ;; Simulate a truncated trailing append line from an abrupt crash
+                         (let* ((ldir  (path-expand "leases" (cas-store-root lstore)))
+                                (files (directory-files [path: ldir ignore-hidden: 'dot-and-dot-dot]))
+                                (lfile (path-expand (car files) ldir)))
+                           (let (p (open-output-file [path: lfile append: #t]))
+                             (display "(pin \"truncated-without-close" p)
+                             (close-port p)))
+                         ;; Live lease reader must recover k1, k2, k3 despite truncated trailing line
+                         (let-values (((pins live-cnt dead-cnt) (cas-prune-dead-leases! lstore)))
+                           (check live-cnt => 1)
+                           (check dead-cnt => 0)
+                           (check (hash-key? pins k1) => #t)
+                           (check (hash-key? pins k2) => #t)
+                           (check (hash-key? pins k3) => #t)))
+                       (cas-release-lease! lstore lease)))
+
+                   ;; 14b. Projection session defers disk flush, unlinks retired files immediately,
+                   ;;      and flushes partial progress via unwind-protect on build error:
+                   (let* ((plib   (path-expand "proj-sess-lib" root))
+                          (pf     (path-expand ".make/cas-projection.sexp" plib))
+                          (retired (path-expand "ps/a~1.o1" plib))
+                          (active  (path-expand "ps/a~0.o1" plib)))
+                     (create-directory* (path-expand "ps" plib))
+                     (write-file-string retired "stale-phase1")
+                     (write-file-string active "live-phase0")
+                     (check-exception
+                      (cas-with-projection-session
+                        (lambda ()
+                          (cas-projection-record-module!
+                           plib "ps" 'ps/a (cas-sha256-hex-string "ps/a")
+                           expected-rels: '("ps/a~0.o1"))
+                          ;; Retired phase file is unlinked immediately even while disk flush is deferred
+                          (check (file-exists? retired) => #f)
+                          (check (file-exists? active) => #t)
+                          (check (file-exists? pf) => #f)
+                          (error "simulated mid-build failure")))
+                      (lambda (e) (and (error? e) (equal? (Error-message e) "simulated mid-build failure"))))
+                     ;; unwind-protect must have flushed the recorded module to cas-projection.sexp
+                     (check (file-exists? pf) => #t)
+                     (check (string-contains (read-file-string pf) "ps/a") ? number?)))))))))

@@ -921,6 +921,7 @@
                   (cas-materialize-entry! store (car m.outputs) o1-dest
                                           executable?: #t writable?: #t)
                   (cas-touch-file-now! o1-dest)
+                  (cas-record-file-sha256! o1-dest (: (vector-ref (car m.outputs) 1) :string) store)
                   (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed))))
           'whole-hit
           (let* ((gsc-only-opts  (strip-gsc-cc-ld-options compile-opts))
@@ -1076,15 +1077,19 @@
                                               (values sh-hdrs (length objs) 'shard-built)))))
                               (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
                                     (o1-fmt   (cas-detect-o1-format tmp-o1))
+                                    (o1-dig   #f)
                                     (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
                                                 (and (string? post-dig) (string=? scm-dig post-dig)))))
                                 (when same-in?
                                   (if (not ffi?)
-                                    (cas-publish-manifest! store base-k
-                                                           [(cons o1-name tmp-o1)]
-                                                           meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
-                                                           lease: lease
-                                                           detect-drift?: refresh?)
+                                    (let (man (cas-publish-manifest! store base-k
+                                                                     [(cons o1-name tmp-o1)]
+                                                                     meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
+                                                                     lease: lease
+                                                                     detect-drift?: refresh?))
+                                      (using (m man :- CasManifest)
+                                        (when (pair? m.outputs)
+                                          (set! o1-dig (: (vector-ref (car m.outputs) 1) :string)))))
                                     (when (pair? hdrs)
                                       (publish-two-level-ffi-manifest!
                                        store base-k 'gerbil-dyn-ffi-o1 hdrs out-ns
@@ -1092,9 +1097,11 @@
                                        [kind: 'dyn-ffi-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
                                        lease
                                        detect-drift?: refresh?)))
-                                  (cas-reset-toolchain-faults! store tc.abi-key)))
-                              (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
-                              build-tag)))))
+                                  (cas-reset-toolchain-faults! store tc.abi-key))
+                                (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
+                                (when (string? o1-dig)
+                                  (cas-record-file-sha256! o1-dest (: o1-dig :string) store))
+                                build-tag))))))
                     ;; Fast single-pass delegation to Gambit's zero-fork direct-exec + prebuilt
                     ;; dyn two-phase PCH (or Direct-MIR #!GMIRB when GAMBIT_DIRECT_MIR is active).
                     ;; Preserves `simple-cc-opts?` (no injected `-ffile-prefix-map`) so neither
@@ -1143,15 +1150,19 @@
                                scm-path])
                       (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
                             (o1-fmt   (cas-detect-o1-format tmp-o1))
+                            (o1-dig   #f)
                             (same-in? (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
                                         (and (string? post-dig) (string=? scm-dig post-dig)))))
                         (when same-in?
                           (if (not ffi?)
-                            (cas-publish-manifest! store base-k
-                                                   [(cons o1-name tmp-o1)]
-                                                   meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt]
-                                                   lease: lease
-                                                   detect-drift?: refresh?)
+                            (let (man (cas-publish-manifest! store base-k
+                                                             [(cons o1-name tmp-o1)]
+                                                             meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt]
+                                                             lease: lease
+                                                             detect-drift?: refresh?))
+                              (using (m man :- CasManifest)
+                                (when (pair? m.outputs)
+                                  (set! o1-dig (: (vector-ref (car m.outputs) 1) :string)))))
                             (let (hdrs (and depfile (cas-parse-cc-depfile depfile "")))
                               (when (pair? hdrs)
                                 (publish-two-level-ffi-manifest!
@@ -1160,9 +1171,11 @@
                                  [kind: 'dyn-ffi-o1 stem: stem fmt: o1-fmt]
                                  lease
                                  detect-drift?: refresh?))))
-                          (cas-reset-toolchain-faults! store tc.abi-key)))
-                      (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
-                      (if (or direct-mir? gsc-fast-dyn?) 'gsc-fast-built 'fallback-built)))
+                          (cas-reset-toolchain-faults! store tc.abi-key))
+                        (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
+                        (when (string? o1-dig)
+                          (cas-record-file-sha256! o1-dest (: o1-dig :string) store))
+                        (if (or direct-mir? gsc-fast-dyn?) 'gsc-fast-built 'fallback-built))))
                   (when (file-exists? work-dir)
                     (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
                 :symbol)))))))
