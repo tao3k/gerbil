@@ -961,6 +961,84 @@ END
      directory))
   (void))
 
+(def (test-gsc-pool-canonical-o1)
+  (call-with-temporary-directory "gerbil-make-gsc-pool-"
+    (lambda (directory)
+      (def srcdir (path-expand "src" directory))
+      (def libdir (path-expand "lib" directory))
+      (def bindir (path-expand "bin" directory))
+      (def prefix "gsc-pool-test")
+      (def saved-pool (getenv "GERBIL_MAKE_GSC_POOL" #f))
+      (def saved-cas (getenv "GERBIL_CAS" #f))
+      (create-directory* srcdir)
+      (write-file-string (path-expand "gerbil.pkg" srcdir)
+        (string-append "(package: " prefix ")\n"))
+      (write-file-string (path-expand "macro-mod.ss" srcdir)
+        (string-append
+         "(export pool-add-one pool-runtime)\n"
+         "(begin-syntax\n"
+         "  (def (helper x) (fx+ x 1)))\n"
+         "(defsyntax (pool-add-one stx)\n"
+         "  (syntax-case stx ()\n"
+         "    ((_ n) (datum->syntax stx (helper (stx-e #'n))))))\n"
+         "(def (pool-runtime x) (fx+ x 1))\n"))
+      (write-file-string (path-expand "user-mod.ss" srcdir)
+        (string-append
+         "(import ./macro-mod)\n"
+         "(export pool-answer)\n"
+         "(def pool-answer (pool-runtime (pool-add-one 40)))\n"))
+      ;; Two independent FFI modules guarding the same c-define-type via
+      ;; define-cond-expand-feature (mirrors libcrypto -> libssl): compiling both
+      ;; in a single persistent gsc worker must isolate ##cond-expand-features.
+      (write-file-string (path-expand "ffi-a.ss" srcdir)
+        (string-append
+         "(export ffi-a-id)\n"
+         "(extern ffi-a-id)\n"
+         "(begin-foreign\n"
+         "  (cond-expand\n"
+         "    (provide-pool-shared-c-int)\n"
+         "    (else (define-cond-expand-feature provide-pool-shared-c-int)\n"
+         "          (c-define-type pool-c-int int)))\n"
+         "  (define ffi-a-id (c-lambda (pool-c-int) pool-c-int \"___return(___arg1 + 1);\")))\n"))
+      (write-file-string (path-expand "ffi-b.ss" srcdir)
+        (string-append
+         "(export ffi-b-id)\n"
+         "(extern ffi-b-id)\n"
+         "(begin-foreign\n"
+         "  (cond-expand\n"
+         "    (provide-pool-shared-c-int)\n"
+         "    (else (define-cond-expand-feature provide-pool-shared-c-int)\n"
+         "          (c-define-type pool-c-int int)))\n"
+         "  (define ffi-b-id (c-lambda (pool-c-int) pool-c-int \"___return(___arg1 + 2);\")))\n"))
+      (try
+       (setenv "GERBIL_MAKE_GSC_POOL" "1")
+       (setenv "GERBIL_CAS" "0")
+       (with-output-to-string
+         (lambda ()
+           (make '("macro-mod" "user-mod" "ffi-a" "ffi-b")
+                 srcdir: srcdir libdir: libdir bindir: bindir
+                 parallelize: 1 force: #t)))
+       (check (file-exists? (path-expand (string-append prefix "/macro-mod~1.o1") libdir)) => #t)
+       (check (file-exists? (path-expand (string-append prefix "/macro-mod~0.o1") libdir)) => #t)
+       (check (file-exists? (path-expand (string-append prefix "/user-mod~0.o1") libdir)) => #t)
+       (check (file-exists? (path-expand (string-append prefix "/ffi-a~0.o1") libdir)) => #t)
+       (check (file-exists? (path-expand (string-append prefix "/ffi-b~0.o1") libdir)) => #t)
+       (let* ((p (open-process
+                  [path: (path-expand "~~bin/gxi")
+                   stderr-redirection: #t
+                   environment: (cons (string-append "GERBIL_LOADPATH=" libdir)
+                                      (get-environment-variables))
+                   arguments: ["-e" (string-append "(import :" prefix "/user-mod :" prefix "/ffi-a :" prefix "/ffi-b)")
+                               "-e" "(displayln (list pool-answer (ffi-a-id 10) (ffi-b-id 10)))"]]))
+              (out (read-line p))
+              (st (process-status p)))
+         (close-port p)
+         (check st => 0)
+         (check out => "(42 11 12)"))
+       (finally
+        (if saved-pool (setenv "GERBIL_MAKE_GSC_POOL" saved-pool) (setenv "GERBIL_MAKE_GSC_POOL"))
+        (if saved-cas (setenv "GERBIL_CAS" saved-cas) (setenv "GERBIL_CAS")))))))
+
 (def make-test
   (test-suite "test :std/make"
     (test-case "defbuild-script needs no source import from its caller"
@@ -1059,4 +1137,6 @@ END
     (test-case "copied inputs preserve foreground and native compiler options"
       (test-process-build-options))
     (test-case "scheduler prioritizes critical path, fans out provider native jobs, and bounds concurrency"
-      (test-process-scheduler))))
+      (test-process-scheduler))
+    (test-case "gsc pool compiles phased temp .o1 with canonical linker-name and loads cleanly"
+      (test-gsc-pool-canonical-o1))))

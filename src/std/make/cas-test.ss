@@ -1018,12 +1018,19 @@
              (lambda (flag)
                (check (cas-is-pch-override-flag? flag) => #t))
              '("-flto" "-flto=thin" "-fno-lto"
+               "-D" "-U"
+               "-D_GNU_SOURCE" "-D_GNU_SOURCE=1" "-U_GNU_SOURCE"
+               "-D_POSIX_C_SOURCE=200809L" "-D_XOPEN_SOURCE=700"
+               "-D_DEFAULT_SOURCE" "-D_BSD_SOURCE" "-D_SVID_SOURCE"
+               "-D_FILE_OFFSET_BITS=64" "-D_LARGEFILE64_SOURCE"
+               "-D_DARWIN_C_SOURCE" "-D_ALL_SOURCE"
                "-D___GENERATIONAL_GC=1" "-U___GENERATIONAL_GC"
                "-D___DYNAMIC_TLS" "-U___DYNAMIC_TLS"
                "-D___GC_SCHEDULER" "-U___GC_SCHEDULER"
                "-D___SINGLE_HOST" "-O2"))
            (check (cas-is-pch-override-flag? "-g") => #f)
            (check (cas-is-pch-override-flag? "-Wall") => #f)
+           (check (cas-is-pch-override-flag? "-DMY_APP_FLAG=1") => #f)
 
            ;; 2. Sharding guard honors GAMBIT_SHARD_LD_R="" and blocks -flto / -D___SINGLE_HOST / c2m
            (check (cas-resolve-shard-ld-r "" "clang" 'clang) => #f)
