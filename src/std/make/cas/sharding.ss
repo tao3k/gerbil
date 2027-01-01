@@ -390,7 +390,7 @@
             (cas-publish-manifest! store fk outputs meta: meta lease: lease
                                    detect-drift?: detect-drift?)
             (cas-publish-manifest! store base-k [(cons "deps.sexp" deps-bv)]
-                                   meta: [kind: 'ffi-deps] lease: lease)
+                                   meta: [kind: 'ffi-deps leaf: fk] lease: lease)
             #t)
           (let* ((h    (: (car hs) :string))
                  (h-ns (cas-file-mtime-ns h))
@@ -899,111 +899,168 @@
            ((file-exists? p2) p2)
            (else (lp (cdr ds)))))))))
 
-(def (expand-wl-linker-tokens (args : List))
-  => List
-  (let lp ((xs args :- List) (acc '() :- List))
-    (if (null? xs)
-      (reverse acc)
-      (let (a (car xs))
-        (if (and (string? a) (string-prefix? "-Wl," a) (fx> (string-length a) 4))
-          (let (subs (filter (lambda (s) (not (string-empty? s)))
-                             (string-split (substring a 4 (string-length a)) #\,)))
-            (lp (cdr xs) (append (reverse subs) acc)))
-          (lp (cdr xs) (cons a acc)))))))
+(def (expand-linker-tokens (args : List))
+  (let ((visited-rsp (make-hash-table))
+        (rsp-files   '()))
+    (def (expand-list (xs : List) (acc : List))
+      => List
+      (match xs
+        (["-Xlinker" tok . rest]
+         ;; `-Xlinker <tok>` forwards `<tok>` directly to the linker (identical to `-Wl,<tok>`).
+         (expand-list (cons tok rest) acc))
+        ([a . rest]
+         (cond
+          ((and (string? a) (string-prefix? "-Wl," a) (fx> (string-length a) 4))
+           (let (subs (filter (lambda (s) (not (string-empty? s)))
+                              (string-split (substring a 4 (string-length a)) #\,)))
+             (expand-list (append subs rest) acc)))
+          ((and (string? a) (fx> (string-length a) 1) (char=? (string-ref a 0) #\@))
+           (let ((rsp (substring a 1 (string-length a))))
+             (if (file-exists? rsp)
+               (let (norm (with-catch (lambda (_) rsp) (lambda () (path-normalize rsp))))
+                 (if (hash-key? visited-rsp norm)
+                   (expand-list rest acc)
+                   (begin
+                     (hash-put! visited-rsp norm #t)
+                     (set! rsp-files (cons norm rsp-files))
+                     (let (words (with-catch (lambda (_) '())
+                                   (lambda () (cas-split-shell-words (read-file-string norm)))))
+                       (expand-list (append words rest) acc)))))
+               (expand-list rest (cons a acc)))))
+          (else
+           (expand-list rest (cons a acc)))))
+        (else acc)))
+    (values (reverse (expand-list args '())) rsp-files)))
+
+(def +linker-two-arg-file-flags+
+  '("-force_load" "-load_hidden" "-lazy_library" "-needed_library" "-weak_library"
+    "-exported_symbols_list" "-unexported_symbols_list" "-reexported_symbols_list"
+    "-order_file" "-filelist" "--version-script" "--dynamic-list" "-T" "--script"))
+
+(def +linker-eq-file-prefixes+
+  '("--version-script=" "--dynamic-list=" "--script="))
+
+(def (extract-eq-flag-value (s : :string) (prefixes : List))
+  => (Maybe :string)
+  (:- (let lp ((ps prefixes :- List))
+        (if (null? ps)
+          #f
+          (let (p (: (car ps) :string))
+            (if (and (string-prefix? p s) (fx> (string-length s) (string-length p)))
+              (substring s (string-length p) (string-length s))
+              (lp (cdr ps))))))
+      (Maybe :string)))
 
 (def (cas-resolve-external-lib-digests (store : CasStore) (args : List))
   => List
-  (let* ((env-lp (let (raw (getenv "LIBRARY_PATH" #f))
-                   (if (and raw (not (string-empty? raw)))
-                     (filter (lambda (s) (not (string-empty? s))) (string-split raw #\:))
-                     '())))
-         (flat-args       (expand-wl-linker-tokens args))
-         (search-dirs     '())
-         (framework-dirs  '())
-         (framework-names '())
-         (lib-entries     '())
-         (direct-files    '())
-         (static-mode?    #f))
-    (let lp ((xs flat-args :- List))
-      (match xs
-        (["-L" dir . rest]
-         (set! search-dirs (cons (: dir :string) search-dirs))
-         (lp rest))
-        (["-l" nm . rest]
-         (set! lib-entries (cons (cons (: nm :string) static-mode?) lib-entries))
-         (lp rest))
-        (["-F" dir . rest]
-         (set! framework-dirs (cons (: dir :string) framework-dirs))
-         (lp rest))
-        (["-framework" nm . rest]
-         (set! framework-names (cons (: nm :string) framework-names))
-         (lp rest))
-        ([flag path . rest]
-         (if (and (string? flag)
-                  (member flag '("-force_load" "-load_hidden" "-lazy_library" "-needed_library" "-weak_library"))
-                  (string? path)
-                  (file-exists? (: path :string)))
-           (begin
-             (set! direct-files (cons (: path :string) direct-files))
-             (lp rest))
-           (let (s (: flag :string))
-             (cond
-              ((member s '("-static" "-Bstatic" "-dn" "-non_shared"))
-               (set! static-mode? #t))
-              ((member s '("-Bdynamic" "-dy" "-call_shared"))
-               (set! static-mode? #f))
-              ((and (string-prefix? "-L" s) (fx> (string-length s) 2))
-               (set! search-dirs (cons (substring s 2 (string-length s)) search-dirs)))
-              ((and (string-prefix? "-F" s) (fx> (string-length s) 2))
-               (set! framework-dirs (cons (substring s 2 (string-length s)) framework-dirs)))
-              ((and (string-prefix? "-l" s) (fx> (string-length s) 2))
-               (set! lib-entries (cons (cons (substring s 2 (string-length s)) static-mode?) lib-entries)))
-              ((and (external-lib-file-path? s) (file-exists? s))
-               (set! direct-files (cons s direct-files))))
-             (lp (cons path rest)))))
-        ([a . rest]
-         (let (s (: a :string))
-           (cond
-            ((member s '("-static" "-Bstatic" "-dn" "-non_shared"))
-             (set! static-mode? #t))
-            ((member s '("-Bdynamic" "-dy" "-call_shared"))
-             (set! static-mode? #f))
-            ((and (string-prefix? "-L" s) (fx> (string-length s) 2))
-             (set! search-dirs (cons (substring s 2 (string-length s)) search-dirs)))
-            ((and (string-prefix? "-F" s) (fx> (string-length s) 2))
-             (set! framework-dirs (cons (substring s 2 (string-length s)) framework-dirs)))
-            ((and (string-prefix? "-l" s) (fx> (string-length s) 2))
-             (set! lib-entries (cons (cons (substring s 2 (string-length s)) static-mode?) lib-entries)))
-            ((and (external-lib-file-path? s) (file-exists? s))
-             (set! direct-files (cons s direct-files)))))
-         (lp rest))
-        (else (void))))
-    (let* ((dirs    (append (reverse search-dirs) env-lp))
-           (fw-dirs (reverse framework-dirs))
-           (res-libs
-            (foldl (lambda (entry acc)
-                     (let (p (resolve-lib-in-dirs (: (car entry) :string) dirs (: (cdr entry) :boolean)))
-                       (if p (cons p acc) acc)))
-                   direct-files
-                   (reverse lib-entries)))
-           (resolved
-            (foldl (lambda (nm acc)
-                     (let (p (resolve-framework-in-dirs (: nm :string) fw-dirs))
-                       (if p (cons p acc) acc)))
-                   res-libs
-                   (reverse framework-names)))
-           (seen (make-hash-table))
-           (digs '()))
-      (for-each
-        (lambda (p)
-          (let (norm (with-catch (lambda (_) p) (lambda () (path-normalize p))))
-            (unless (hash-key? seen norm)
-              (hash-put! seen norm #t)
-              (let (d (cas-file-sha256-memo norm store))
-                (when d
-                  (set! digs (cons (cons norm d) digs)))))))
-        resolved)
-      (list-sort (lambda (a b) (string<? (car a) (car b))) digs))))
+  (let-values (((flat-args rsp-files) (expand-linker-tokens args)))
+    (let* ((env-lp (let (raw (getenv "LIBRARY_PATH" #f))
+                     (if (and raw (not (string-empty? raw)))
+                       (filter (lambda (s) (not (string-empty? s))) (string-split raw #\:))
+                       '())))
+           (search-dirs     '())
+           (framework-dirs  '())
+           (framework-names '())
+           (lib-entries     '())
+           (direct-files    rsp-files)
+           (static-mode?    #f))
+      (def (add-filelist-entries! (flpath : :string))
+        => :void
+        (with-catch void
+          (lambda ()
+            (for-each
+              (lambda (ln)
+                (let (p (string-trim-eol ln))
+                  (when (and (not (string-empty? p)) (file-exists? p))
+                    (set! direct-files (cons p direct-files)))))
+              (read-file-lines flpath))))
+        (void))
+      (def (handle-single-token! (s : :string))
+        => :void
+        (cond
+         ((member s '("-static" "-Bstatic" "-dn" "-non_shared"))
+          (set! static-mode? #t))
+         ((member s '("-Bdynamic" "-dy" "-call_shared"))
+          (set! static-mode? #f))
+         ((and (string-prefix? "--library-path=" s) (fx> (string-length s) 15))
+          (set! search-dirs (cons (substring s 15 (string-length s)) search-dirs)))
+         ((and (string-prefix? "-L=" s) (fx> (string-length s) 3))
+          (set! search-dirs (cons (substring s 3 (string-length s)) search-dirs)))
+         ((and (string-prefix? "-L" s) (fx> (string-length s) 2))
+          (set! search-dirs (cons (substring s 2 (string-length s)) search-dirs)))
+         ((and (string-prefix? "-F" s) (fx> (string-length s) 2))
+          (set! framework-dirs (cons (substring s 2 (string-length s)) framework-dirs)))
+         ((and (string-prefix? "--library=" s) (fx> (string-length s) 10))
+          (set! lib-entries (cons (cons (substring s 10 (string-length s)) static-mode?) lib-entries)))
+         ((and (string-prefix? "-l" s) (fx> (string-length s) 2))
+          (set! lib-entries (cons (cons (substring s 2 (string-length s)) static-mode?) lib-entries)))
+         ((extract-eq-flag-value s +linker-eq-file-prefixes+)
+          => (lambda (fp)
+               (when (file-exists? (: fp :string))
+                 (set! direct-files (cons (: fp :string) direct-files)))))
+         ((and (string-prefix? "-T" s) (fx> (string-length s) 2)
+               (file-exists? (substring s 2 (string-length s))))
+          (set! direct-files (cons (substring s 2 (string-length s)) direct-files)))
+         ((and (external-lib-file-path? s) (file-exists? s))
+          (set! direct-files (cons s direct-files))))
+        (void))
+      (let lp ((xs flat-args :- List))
+        (match xs
+          ([(or "-L" "--library-path") dir . rest]
+           (set! search-dirs (cons (: dir :string) search-dirs))
+           (lp rest))
+          ([(or "-l" "--library") nm . rest]
+           (set! lib-entries (cons (cons (: nm :string) static-mode?) lib-entries))
+           (lp rest))
+          (["-F" dir . rest]
+           (set! framework-dirs (cons (: dir :string) framework-dirs))
+           (lp rest))
+          (["-framework" nm . rest]
+           (set! framework-names (cons (: nm :string) framework-names))
+           (lp rest))
+          ([flag path . rest]
+           (if (and (string? flag)
+                    (member flag +linker-two-arg-file-flags+)
+                    (string? path)
+                    (file-exists? (: path :string)))
+             (begin
+               (set! direct-files (cons (: path :string) direct-files))
+               (when (string=? (: flag :string) "-filelist")
+                 (add-filelist-entries! (: path :string)))
+               (lp rest))
+             (begin
+               (handle-single-token! (: flag :string))
+               (lp (cons path rest)))))
+          ([a . rest]
+           (handle-single-token! (: a :string))
+           (lp rest))
+          (else (void))))
+      (let* ((dirs    (append (reverse search-dirs) env-lp))
+             (fw-dirs (reverse framework-dirs))
+             (res-libs
+              (foldl (lambda (entry acc)
+                       (let (p (resolve-lib-in-dirs (: (car entry) :string) dirs (: (cdr entry) :boolean)))
+                         (if p (cons p acc) acc)))
+                     direct-files
+                     (reverse lib-entries)))
+             (resolved
+              (foldl (lambda (nm acc)
+                       (let (p (resolve-framework-in-dirs (: nm :string) fw-dirs))
+                         (if p (cons p acc) acc)))
+                     res-libs
+                     (reverse framework-names)))
+             (seen (make-hash-table))
+             (digs '()))
+        (for-each
+          (lambda (p)
+            (let (norm (with-catch (lambda (_) p) (lambda () (path-normalize p))))
+              (unless (hash-key? seen norm)
+                (hash-put! seen norm #t)
+                (let (d (cas-file-sha256-memo norm store))
+                  (when d
+                    (set! digs (cons (cons norm d) digs)))))))
+          resolved)
+        (list-sort (lambda (a b) (string<? (car a) (car b))) digs)))))
 
 ;;;----------------------------------------------------------------------------
 ;;; Whole-Module Dynamic `.o1` & Static Module Compilation with Shard Fallback
@@ -1179,6 +1236,7 @@
                               (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
                               'pkg-config-built)
                             (let* ((eff-cc-opts   (append meta-cc cc-opts))
+                                   (eff-ffi?      (or ffi? (cc-opts-have-header-include? meta-cc)))
                                    (meta-ext-pre  (cas-resolve-external-lib-digests store (append meta-ldp meta-ld)))
                                    (sharded?      (and (fx> shard-count 1)
                                                        (cas-sharding-allowed? tc 'dyn eff-cc-opts)))
@@ -1195,7 +1253,7 @@
                                                                    extra-cc-opts: eff-cc-opts))
                                                      (reloc-flags (cas-relocation-cc-flags
                                                                    tc srcdir: srcdir libdir: libdir))
-                                                     (depfile     (and ffi? (path-expand "s0.d" work-dir)))
+                                                     (depfile     (and eff-ffi? (path-expand "s0.d" work-dir)))
                                                      (dep-flags   (if depfile ["-MD" "-MF" depfile] []))
                                                      (orig-inc    (if (and orig-c-dir (not (string-empty? orig-c-dir)))
                                                                     [(string-append "-I" orig-c-dir)]
@@ -1233,7 +1291,7 @@
                                                              store tc tmp-c work-dir
                                                              mode: 'dyn
                                                              track: track
-                                                             ffi?: ffi?
+                                                             ffi?: eff-ffi?
                                                              extra-cc-opts: cc-opts
                                                              srcdir: srcdir
                                                              libdir: libdir
@@ -1270,7 +1328,7 @@
                                                                    ext-lib-digs)
                                                            (equal? meta-ext-post meta-ext-pre))))
                                   (when same-in?
-                                    (if (and (not ffi?) (null? meta-paths))
+                                    (if (and (not eff-ffi?) (null? meta-paths))
                                       (let (man (cas-publish-manifest! store base-k
                                                                        [(cons o1-name tmp-o1)]
                                                                        meta: [kind: 'dyn-o1 stem: stem fmt: o1-fmt shards: shard-cnt]
@@ -1285,7 +1343,7 @@
                                                          (for-each (cut hash-put! seen <> #t) (or hdrs '()))
                                                          (for-each (cut hash-put! seen <> #t) meta-paths)
                                                          (hash-keys seen))))
-                                        (when (and (or (not ffi?) (pair? hdrs)) (pair? all-deps))
+                                        (when (and (or (not eff-ffi?) (pair? hdrs)) (pair? all-deps))
                                           (publish-two-level-ffi-manifest!
                                            store base-k 'gerbil-dyn-ffi-o1 all-deps out-ns
                                            [(cons o1-name tmp-o1)]
@@ -1416,7 +1474,7 @@
                (found
                 (and (not refresh?)
                      (if (not ffi?)
-                       (cas-lookup-manifest store base-k lease: lease)
+                       (resolve-two-level-or-direct-manifest store base-k 'gerbil-static-ffi-mod lease)
                        (lookup-two-level-ffi-manifest store base-k 'gerbil-static-ffi-mod lease)))))
           (if (cas-try-materialize-hit! store found 2
                 (lambda (hm)
@@ -1456,87 +1514,87 @@
                                    stdout-redirection: #f
                                    stderr-redirection: #f
                                    coprocess: void)
-                      (let* ((linker-info (or (cas-extract-c-linker-info tmp-c) ""))
-                             (meta-pc?    (let-values (((_mc _mldp _mld pc?)
-                                                        (cas-extract-c-meta-info linker-info tc)))
-                                            pc?)))
-                        (if meta-pc?
-                          #f
-                          (let* ((tmp-mir  (string-append (path-strip-extension tmp-c) ".mir"))
-                                 (c2m-mir? (and (cas-c2m-compiler? tc.cc tc.cc-family)
-                                                (file-exists? tmp-mir)))
-                                 (tmp-bmir (and c2m-mir? (string-append tmp-o ".mir.bmir")))
-                                 (eff-cc   (if c2m-mir?
-                                             (cons "-D___GAMBIT_DIRECT_MIR" norm-cc-opts)
-                                             norm-cc-opts))
-                                 (hdrs
-                                  (if c2m-mir?
-                                    ;; Overlap Direct-MIR `.mir -> .o.mir.bmir` with `.c -> .o`
-                                    ;; just like `gambuild-C` under `c2m`.
-                                    (let (res
-                                          (cas-parallel-map
-                                            (lambda (task)
-                                              (if (eq? task 'mir)
-                                                (begin
-                                                  (run-process [tc.cc
-                                                                (cas-track-opt-flags tc track) ...
-                                                                "-c" "-o" (: tmp-bmir :string)
-                                                                tmp-mir]
-                                                               stdin-redirection: #f
-                                                               stdout-redirection: #f
-                                                               stderr-redirection: #f
-                                                               coprocess: void)
-                                                  #f)
-                                                (cas-compile-sharded-c-to-obj!
-                                                 store tc tmp-c tmp-o
-                                                 track: track
-                                                 ffi?: ffi?
-                                                 extra-cc-opts: eff-cc
-                                                 orig-c-dir: (path-directory (path-expand scm-path))
-                                                 lease: lease)))
-                                            '(obj mir)))
-                                      (car res))
-                                    (cas-compile-sharded-c-to-obj!
-                                     store tc tmp-c tmp-o
-                                     track: track
-                                     ffi?: ffi?
-                                     extra-cc-opts: eff-cc
-                                     orig-c-dir: (path-directory (path-expand scm-path))
-                                     lease: lease)))
-                                 (out-ns   (or (cas-file-mtime-ns tmp-o) 0))
-                                 (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
-                                                (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
-                                                  (and (string? post-dig) (string=? scm-dig post-dig)))))
-                                 (outs-spec (if (and tmp-bmir (file-exists? tmp-bmir))
-                                              [(cons "mod.c" tmp-c)
-                                               (cons "mod.o" tmp-o)
-                                               (cons "mod.o.mir.bmir" tmp-bmir)]
-                                              [(cons "mod.c" tmp-c)
-                                               (cons "mod.o" tmp-o)])))
-                            (when same-in?
-                              (if (not ffi?)
-                                (cas-publish-manifest! store base-k
-                                                       outs-spec
-                                                       meta: [kind: 'static-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
-                                                       lease: lease
-                                                       detect-drift?: refresh?)
-                                (when (pair? hdrs)
-                                  (publish-two-level-ffi-manifest!
-                                   store base-k 'gerbil-static-ffi-mod hdrs out-ns
-                                   outs-spec
-                                   [kind: 'static-ffi-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
-                                   lease
-                                   detect-drift?: refresh?)))
-                              (cas-reset-toolchain-faults! store tc.abi-key))
-                            (with-out-lock
-                              (lambda ()
-                                (cas-atomic-place-file! tmp-c c-dest executable?: #f)
-                                (cas-atomic-place-file! tmp-o o-dest executable?: #f)
-                                (if (and tmp-bmir (file-exists? tmp-bmir))
-                                  (cas-atomic-place-file! tmp-bmir bmir-dest executable?: #f)
-                                  (when (file-exists? bmir-dest)
-                                    (with-catch void (lambda () (delete-file bmir-dest)))))))
-                            #t))))
+                      (let* ((linker-info (or (cas-extract-c-linker-info tmp-c) "")))
+                        (let-values (((meta-cc _mldp _mld meta-pc?)
+                                      (cas-extract-c-meta-info linker-info tc)))
+                          (if meta-pc?
+                            #f
+                            (let* ((eff-ffi? (or ffi? (cc-opts-have-header-include? meta-cc)))
+                                   (tmp-mir  (string-append (path-strip-extension tmp-c) ".mir"))
+                                   (c2m-mir? (and (cas-c2m-compiler? tc.cc tc.cc-family)
+                                                  (file-exists? tmp-mir)))
+                                   (tmp-bmir (and c2m-mir? (string-append tmp-o ".mir.bmir")))
+                                   (eff-cc   (if c2m-mir?
+                                               (cons "-D___GAMBIT_DIRECT_MIR" norm-cc-opts)
+                                               norm-cc-opts))
+                                   (hdrs
+                                    (if c2m-mir?
+                                      ;; Overlap Direct-MIR `.mir -> .o.mir.bmir` with `.c -> .o`
+                                      ;; just like `gambuild-C` under `c2m`.
+                                      (let (res
+                                            (cas-parallel-map
+                                              (lambda (task)
+                                                (if (eq? task 'mir)
+                                                  (begin
+                                                    (run-process [tc.cc
+                                                                  (cas-track-opt-flags tc track) ...
+                                                                  "-c" "-o" (: tmp-bmir :string)
+                                                                  tmp-mir]
+                                                                 stdin-redirection: #f
+                                                                 stdout-redirection: #f
+                                                                 stderr-redirection: #f
+                                                                 coprocess: void)
+                                                    #f)
+                                                  (cas-compile-sharded-c-to-obj!
+                                                   store tc tmp-c tmp-o
+                                                   track: track
+                                                   ffi?: eff-ffi?
+                                                   extra-cc-opts: eff-cc
+                                                   orig-c-dir: (path-directory (path-expand scm-path))
+                                                   lease: lease)))
+                                              '(obj mir)))
+                                        (car res))
+                                      (cas-compile-sharded-c-to-obj!
+                                       store tc tmp-c tmp-o
+                                       track: track
+                                       ffi?: eff-ffi?
+                                       extra-cc-opts: eff-cc
+                                       orig-c-dir: (path-directory (path-expand scm-path))
+                                       lease: lease)))
+                                   (out-ns   (or (cas-file-mtime-ns tmp-o) 0))
+                                   (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                                  (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                    (and (string? post-dig) (string=? scm-dig post-dig)))))
+                                   (outs-spec (if (and tmp-bmir (file-exists? tmp-bmir))
+                                                [(cons "mod.c" tmp-c)
+                                                 (cons "mod.o" tmp-o)
+                                                 (cons "mod.o.mir.bmir" tmp-bmir)]
+                                                [(cons "mod.c" tmp-c)
+                                                 (cons "mod.o" tmp-o)])))
+                              (when same-in?
+                                (if (not eff-ffi?)
+                                  (cas-publish-manifest! store base-k
+                                                         outs-spec
+                                                         meta: [kind: 'static-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
+                                                         lease: lease
+                                                         detect-drift?: refresh?)
+                                  (when (pair? hdrs)
+                                    (publish-two-level-ffi-manifest!
+                                     store base-k 'gerbil-static-ffi-mod hdrs out-ns
+                                     outs-spec
+                                     [kind: 'static-ffi-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
+                                     lease
+                                     detect-drift?: refresh?)))
+                                (cas-reset-toolchain-faults! store tc.abi-key))
+                              (with-out-lock
+                                (lambda ()
+                                  (cas-atomic-place-file! tmp-c c-dest executable?: #f)
+                                  (cas-atomic-place-file! tmp-o o-dest executable?: #f)
+                                  (if (and tmp-bmir (file-exists? tmp-bmir))
+                                    (cas-atomic-place-file! tmp-bmir bmir-dest executable?: #f)
+                                    (when (file-exists? bmir-dest)
+                                      (with-catch void (lambda () (delete-file bmir-dest)))))))
+                              #t)))))
                     (when (file-exists? work-dir)
                       (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
                   :boolean))))))))

@@ -2824,4 +2824,166 @@
                                                            '() '(p3/dep) '() '(#t #f ()))))
                            (check h2 => #f)
                            (check (string? pre2) => #t)
-                           (check (not (string=? pre0 pre2)) => #t)))))))))))
+                           (check (not (string=? pre0 pre2)) => #t)))))
+
+                   ;; 42. Stage-0 Exact Projection Pruning (`.ssxi`/`.ssxi.ss`), Static/Dynamic
+                   ;;     `meta-cc` Header Tracking, Linker `-Xlinker`/`@rsp`/Script Digestion,
+                   ;;     Structural Dead-PID Tmp Reaper, & Two-Level FFI Leaf GC Pinning:
+                   (begin
+                     ;; 42a. Stage-0 projection prunes retired `.ssxi`/`.ssxi.ss`, omits phantom
+                     ;;      paths, and `cas-stage0-commit!` refuses stale `.ssxi.ss` absorption.
+                     (let* ((ep-store (open-cas-store (path-expand "cas-exact-proj" root)))
+                            (ep-src   (path-expand "ep-src" root))
+                            (ep-lib   (path-expand "ep-lib" root))
+                            (ep-mod   (path-expand "ep" ep-lib))
+                            (ep-ss    (path-expand "m.ss" ep-src))
+                            (ep-ssi   (path-expand "m.ssi" ep-mod))
+                            (ep-ssxi  (path-expand "m.ssxi" ep-mod))
+                            (ep-ssxiss (path-expand "m.ssxi.ss" ep-mod))
+                            (ep-scm0  (path-expand "m~0.scm" ep-mod)))
+                       (for-each create-directory* [ep-src ep-mod])
+                       (write-file-string ep-ss "(export v)\n(def v 1)\n")
+                       (write-file-string ep-ssi "prelude: :gerbil/base\n(%#begin)\n")
+                       (write-file-string ep-ssxi ";;; stale opt ssxi\n")
+                       (write-file-string ep-ssxiss ";;; stale opt ssxi.ss\n")
+                       (write-file-string ep-scm0 "(define v 1)\n")
+                       ;; Commit without `.ssxi`/`.ssxi.ss` in emitted-outputs -> must NOT absorb stale `.ssxi.ss`!
+                       (let-values (((h0 pre0 _j0)
+                                     (cas-stage0-lookup! ep-store "ep" 'ep/m ep-ss ep-src ep-lib
+                                                         '() '() '() '(#f #f ()))))
+                         (check h0 => #f)
+                         (let (ck (cas-stage0-commit! ep-store "ep" 'ep/m ep-ss ep-src ep-lib
+                                                      '() '() '() '(#f #f ())
+                                                      [ep-ssi ep-scm0] '()
+                                                      expected-pre-key: pre0))
+                           (check (string? ck) => #t)
+                           (let (man (cas-lookup-manifest ep-store ck))
+                             (check (CasManifest? man) => #t)
+                             (let (rels (map (lambda (e) (vector-ref e 0)) (CasManifest-outputs man)))
+                               (check (member "ep/m.ssxi.ss" rels) => #f)))
+                           ;; Expected relpaths must contain ONLY emitted outputs (zero phantom files)
+                           ;; and recording MUST unlink stale `.ssxi` & `.ssxi.ss` immediately!
+                           (let (expected (expected-module-relpaths-from-stage0 'ep/m ep-lib [ep-ssi ep-scm0] '()))
+                             (check (filter (lambda (r) (not (file-exists? (path-expand r ep-lib)))) expected)
+                                    => '())
+                             (cas-projection-record-module! ep-lib "ep" 'ep/m ck
+                                                            srcdir: ep-src srcpath: ep-ss
+                                                            expected-rels: expected)
+                             (check (file-exists? ep-ssxi) => #f)
+                             (check (file-exists? ep-ssxiss) => #f)
+                             (check (file-exists? ep-ssi) => #t)
+                             (check (file-exists? ep-scm0) => #t)))))
+
+                     ;; 42b. Static native CAS tracks headers introduced via `___LINKER_INFO` `meta-cc`
+                     ;;      (e.g. `(##meta-info cc-options "-include ...")` inside an included `.scm`).
+                     (let* ((mc-store (open-cas-store (path-expand "cas-meta-cc-static" root)))
+                            (mc-dir   (path-expand "mc-static" root))
+                            (mc-hdr   (path-expand "cfg.h" mc-dir))
+                            (mc-meta  (path-expand "meta.scm" mc-dir))
+                            (mc-scm   (path-expand "main.scm" mc-dir))
+                            (mc-c     (path-expand "main.c" mc-dir))
+                            (mc-o     (path-expand "main.o" mc-dir)))
+                       (create-directory* mc-dir)
+                       (write-file-string mc-hdr "#define MC_VAL 101\n")
+                       (write-file-string mc-meta
+                         (string-append "(##meta-info cc-options \"-include " mc-hdr "\")\n"))
+                       (write-file-string mc-scm
+                         "(include \"meta.scm\")\n(define (mc-fn x) (+ x 1))\n")
+                       (check (cas-compile-static-module-cached!
+                               mc-store mc-scm mc-c mc-o "mc_static_mod" '() '())
+                              => #t)
+                       ;; Same header -> 2-level static hit!
+                       (let ((hits0 (cadr (memq whole-hits: (cas-shard-stats)))))
+                         (check (cas-compile-static-module-cached!
+                                 mc-store mc-scm mc-c mc-o "mc_static_mod" '() '())
+                                => #t)
+                         (check (> (cadr (memq whole-hits: (cas-shard-stats))) hits0) => #t))
+                       ;; Mutate header included via `meta-cc` -> MUST miss & recompile!
+                       (write-file-string mc-hdr "#define MC_VAL 202\n")
+                       (let ((hits1 (cadr (memq whole-hits: (cas-shard-stats)))))
+                         (check (cas-compile-static-module-cached!
+                                 mc-store mc-scm mc-c mc-o "mc_static_mod" '() '())
+                                => #t)
+                         (check (= (cadr (memq whole-hits: (cas-shard-stats))) hits1) => #t)))
+
+                     ;; 42c. Linker `-Xlinker`, `@responsefile` (with cycle guard), `--version-script=`,
+                     ;;      `-exported_symbols_list`, `-filelist`, `--library-path=`, `--library=`:
+                     (let* ((lk-store (open-cas-store (path-expand "cas-xlinker-rsp" root)))
+                            (lk-dir   (path-expand "lk-libs" root))
+                            (lk-a     (path-expand "libalpha.a" lk-dir))
+                            (lk-obj   (path-expand "extra.o" lk-dir))
+                            (lk-rsp   (path-expand "args.rsp" root))
+                            (lk-cyc   (path-expand "cycle.rsp" root))
+                            (lk-vmap  (path-expand "ver.map" root))
+                            (lk-exp   (path-expand "exports.list" root))
+                            (lk-fl    (path-expand "objs.filelist" root)))
+                       (create-directory* lk-dir)
+                       (write-file-string lk-a "ALPHA_ARCHIVE_V1")
+                       (write-file-string lk-obj "EXTRA_OBJ_V1")
+                       (write-file-string lk-rsp (string-append "--library-path=" lk-dir " --library=alpha\n"))
+                       (write-file-string lk-cyc (string-append "@" lk-cyc " -L" lk-dir " -lalpha\n"))
+                       (write-file-string lk-vmap "{ global: main; local: *; };\n")
+                       (write-file-string lk-exp "_main\n")
+                       (write-file-string lk-fl (string-append lk-obj "\n"))
+                       (let ((d-xl (cas-resolve-external-lib-digests
+                                    lk-store ["-Xlinker" "-L" "-Xlinker" lk-dir "-Xlinker" "-l" "-Xlinker" "alpha"]))
+                             (d-rsp1 (cas-resolve-external-lib-digests lk-store [(string-append "@" lk-rsp)]))
+                             (d-cyc  (cas-resolve-external-lib-digests lk-store [(string-append "@" lk-cyc)]))
+                             (d-aux  (cas-resolve-external-lib-digests
+                                      lk-store [(string-append "-Wl,--version-script=" lk-vmap)
+                                                "-Wl,-exported_symbols_list" lk-exp
+                                                "-filelist" lk-fl])))
+                         (check (length d-xl) => 1)
+                         (check (length d-rsp1) => 2)
+                         (check (length d-cyc) => 2)
+                         (check (length d-aux) => 4)
+                         ;; Mutate library referenced through `@rsp` -> digest changes!
+                         (write-file-string lk-a "ALPHA_ARCHIVE_V2")
+                         (let ((d-rsp2 (cas-resolve-external-lib-digests lk-store [(string-append "@" lk-rsp)])))
+                           (check (not (equal? d-rsp1 d-rsp2)) => #t))))
+
+                     ;; 42d. Structural dead-PID tmp reaper (`.dynpc.<dead-pid>`) &
+                     ;;      two-level FFI `leaf:` transitive GC pinning under live OS lease:
+                     (let* ((gc2-dir   (path-expand "cas-ffi-leaf-gc" root))
+                            (gc2-store (open-cas-store gc2-dir))
+                            (dead-dynpc (path-expand ".dynpc.999999.mod.42" (path-expand "tmp" gc2-dir)))
+                            (live-dynpc (path-expand (string-append ".dynpc." (number->string (cas-getpid)) ".mod.42")
+                                                     (path-expand "tmp" gc2-dir)))
+                            (non-pid    (path-expand "keep-regular-file" (path-expand "tmp" gc2-dir))))
+                       (create-directory* dead-dynpc)
+                       (create-directory* live-dynpc)
+                       (write-file-string non-pid "keep")
+                       (check (>= (cas-prune-dead-tmp! gc2-store) 1) => #t)
+                       (check (file-exists? dead-dynpc) => #f)
+                       (check (file-exists? live-dynpc) => #t)
+                       (check (file-exists? non-pid) => #t)
+                       (delete-file-or-directory live-dynpc #t)
+                       ;; Two-level FFI index manifest with `leaf: fk` pinned by live OS lease
+                       ;; MUST transitively protect `fk` and its >2 KiB external blob from `cas-gc!`.
+                       (let* ((base-k   (cas-sha256-hex-string "ffi-gc-pin-base"))
+                              (leaf-k   (cas-sha256-hex-string "ffi-gc-pin-leaf"))
+                              (big-o1   (make-u8vector 4096 77))
+                              (deps-bv  (string->utf8 "(gerbil-ffi-deps (\"/tmp/a.h\"))\n"))
+                              (os-lease (path-expand (string-append (number->string (cas-getpid)) ".888888.lease")
+                                                     (path-expand "leases" gc2-dir))))
+                         (cas-publish-manifest! gc2-store leaf-k [(cons "mod.o1" big-o1)]
+                                                meta: [kind: 'dyn-ffi-o1])
+                         (cas-publish-manifest! gc2-store base-k [(cons "deps.sexp" deps-bv)]
+                                                meta: [kind: 'ffi-deps leaf: leaf-k])
+                         (unwind-protect
+                           (begin
+                             (call-with-output-file os-lease
+                               (lambda (p)
+                                 (write (list 'gerbil-cas-lease pid: (cas-getpid) id: 888888
+                                              updated: (time->seconds (current-time))
+                                              pins: (list base-k))
+                                        p)
+                                 (newline p)))
+                             (cas-gc! gc2-store nursery-max-bytes: 0 tenured-max-bytes: 0 min-age: 0)
+                             (check (CasManifest? (cas-lookup-manifest gc2-store base-k)) => #t)
+                             (let (lm (cas-lookup-manifest gc2-store leaf-k))
+                               (check (CasManifest? lm) => #t)
+                               (check (cas-entry-bytes gc2-store (car (CasManifest-outputs lm)) verify?: #t)
+                                      => big-o1)))
+                           (when (file-exists? os-lease)
+                             (with-catch void (lambda () (delete-file os-lease))))))))))))))

@@ -1727,8 +1727,22 @@ END-C
         (directory-files [path: store.leases-dir ignore-hidden: 'dot-and-dot-dot])))
     (values pinned-keys live-count reclaimed-dead)))
 
-;; Extract an embedded positive PID from standard CAS staging temp names:
-;;   `.<tag>.<pid>.<rest>` (e.g. `.blob.12345.1.tmp`, `.dyn.12345.foo.9`, `.stat.12345.abc.sexp`)
+;; Structurally validate any CAS staging entry inside `store.tmp-dir` of the form:
+;;   `.<tag>.<positive-pid>.<rest>` (e.g. `.blob.12345.1.tmp`, `.dynpc.12345.foo.9`)
+;; without a hardcoded tag allowlist so every staging directory/file is reaped
+;; cleanly after a SIGKILL/OOM crash.
+(def (valid-tmp-tag? (tag : :string))
+  => :boolean
+  (let (len (string-length tag))
+    (:- (and (fx> len 0)
+             (let lp ((i 0 :- :fixnum))
+               (or (fx= i len)
+                   (let (c (string-ref tag i))
+                     (and (or (char-alphabetic? c) (char-numeric? c)
+                              (char=? c #\-) (char=? c #\_))
+                          (lp (fx1+ i)))))))
+        :boolean)))
+
 (def (extract-tmp-entry-pid (fname : :string))
   => (Maybe :fixnum)
   (:- (and (string-prefix? "." fname)
@@ -1739,7 +1753,7 @@ END-C
                   (pair? (cddr parts))
                   (let* ((tag (cadr parts))
                          (raw (caddr parts))
-                         (n   (and (member tag '("blob" "man" "lease" "root" "stat" "dyn" "st" "ep" "place" "mat" "shards"))
+                         (n   (and (valid-tmp-tag? tag)
                                    (string->number raw))))
                     (and (fixnum? n) (fx> n 0) (: n :fixnum))))))
       (Maybe :fixnum)))
@@ -1762,6 +1776,31 @@ END-C
                   (set! reaped (fx1+ reaped)))))))
         (directory-files [path: store.tmp-dir ignore-hidden: 'dot-and-dot-dot]))
       reaped)))
+
+;; Transitively pin all non-inline output blobs of manifest `m`, and when `m`
+;; is a two-level FFI index manifest carrying `leaf: fk`, transitively pin the
+;; leaf manifest `fk` and all of `fk`'s non-inline output blobs as well.
+(def (pin-manifest-closure! (store          : CasStore)
+                            (m              : CasManifest)
+                            (pinned-actions : HashTable)
+                            (pinned-blobs   : HashTable))
+  => :void
+  (using (man m :- CasManifest)
+    (for-each
+      (lambda (e)
+        (unless (cas-entry-inline? e)
+          (hash-put! pinned-blobs (: (vector-ref e 1) :string) #t)))
+      man.outputs)
+    (let (leaf (and (list? man.meta) (plist-find-key man.meta leaf:)))
+      (when (and (string? leaf)
+                 (cas-valid-hex-key? (: leaf :string))
+                 (not (hash-get pinned-actions leaf)))
+        (hash-put! pinned-actions leaf #t)
+        (let (lm (or (read-manifest-file (cas-manifest-path store (: leaf :string) 'tenured) 'tenured)
+                     (read-manifest-file (cas-manifest-path store (: leaf :string) 'nursery) 'nursery)))
+          (when (CasManifest? lm)
+            (pin-manifest-closure! store (: lm CasManifest) pinned-actions pinned-blobs))))))
+  (void))
 
 (def (prune-dead-worktree-roots/live-count! (store : CasStore))
   (let ((pinned-actions (make-hash-table))
@@ -1807,21 +1846,17 @@ END-C
                   (hash-put! pinned-blobs k #t))
                 l.pinned))))
         store.leases))
-    ;; Transitively pin all non-inline output blobs referenced by every pinned manifest
-    ;; (tenured or nursery) so GC never unlinks live blobs owned by a pinned worktree root.
-    (hash-for-each
-      (lambda (akey _)
+    ;; Transitively pin all non-inline output blobs and two-level FFI leaf manifests
+    ;; referenced by every pinned manifest (snapshot keys first so transitive additions
+    ;; do not mutate the hash table while iterating).
+    (for-each
+      (lambda (akey)
         (when (and (string? akey) (cas-valid-hex-key? akey))
           (let (m (or (read-manifest-file (cas-manifest-path store akey 'tenured) 'tenured)
                       (read-manifest-file (cas-manifest-path store akey 'nursery) 'nursery)))
             (when (CasManifest? m)
-              (using (man m :- CasManifest)
-                (for-each
-                  (lambda (e)
-                    (unless (cas-entry-inline? e)
-                      (hash-put! pinned-blobs (: (vector-ref e 1) :string) #t)))
-                  man.outputs))))))
-      pinned-actions)
+              (pin-manifest-closure! store (: m CasManifest) pinned-actions pinned-blobs)))))
+      (hash-keys pinned-actions))
     (values pinned-actions pinned-blobs live-os-leases)))
 
 (def (cas-prune-dead-worktree-roots! (store : CasStore))
@@ -1968,12 +2003,7 @@ END-C
                             (unless (aged? mt)
                               (let (m (read-manifest-file mp tier))
                                 (when (CasManifest? m)
-                                  (using (man m :- CasManifest)
-                                    (for-each
-                                      (lambda (e)
-                                        (unless (cas-entry-inline? e)
-                                          (hash-put! pinned-blobs (: (vector-ref e 1) :string) #t)))
-                                      man.outputs)))))))
+                                  (pin-manifest-closure! store (: m CasManifest) pinned-actions pinned-blobs))))))
                         (collect-bucket-files mdir bname)))
                     all-buckets))
                 [store.nursery-dir store.tenured-dir]

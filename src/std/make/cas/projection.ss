@@ -759,10 +759,31 @@
         #f)
        (else
         (:- (let* ((mod-str  (symbol->string mod-id))
+                   (emitted-set
+                    (let ((s (make-hash-table)))
+                      (for-each (lambda (f)
+                                  (when (string? f)
+                                    (let (r (relativize-under f libdir))
+                                      (when r (hash-put! s r f)))))
+                                emitted-outputs)
+                      s))
+                   ;; Only include binary sibling caches (`.ssib` / `.ssxi.ssb`) whose
+                   ;; corresponding source artifact was actually emitted by this compile
+                   ;; and is not newer than the binary sibling (never absorb stale `.ssxi.ss`).
                    (bin-siblings
-                    (filter file-exists?
-                            (map (lambda (ext) (path-expand (string-append mod-str ext) libdir))
-                                 '(".ssib" ".ssxi.ss" ".ssxi.ssb"))))
+                    (let ((acc '()))
+                      (for-each
+                        (lambda (src-ext bin-ext)
+                          (let ((src-f (hash-get emitted-set (string-append mod-str src-ext)))
+                                (bin-f (path-expand (string-append mod-str bin-ext) libdir)))
+                            (when (and src-f (file-exists? bin-f))
+                              (let ((s-ns (cas-file-mtime-ns (: src-f :string)))
+                                    (b-ns (cas-file-mtime-ns bin-f)))
+                                (when (and s-ns b-ns (>= b-ns s-ns))
+                                  (set! acc (cons bin-f acc)))))))
+                        '(".ssi" ".ssxi.ss")
+                        '(".ssib" ".ssxi.ssb"))
+                      acc))
                    (all-outs
                     (foldl (lambda (bf acc) (if (member bf acc) acc (cons bf acc)))
                            emitted-outputs
@@ -968,22 +989,30 @@
                                            (native-jobs     : List))
   => List
   (let* ((mod-str        (symbol->string mod-id))
-         (ssi-rel        (string-append mod-str ".ssi"))
-         (ssib-rel       (string-append mod-str ".ssib"))
-         (ssxi-rel       (string-append mod-str ".ssxi"))
-         (ssxi-ss-rel    (string-append mod-str ".ssxi.ss"))
-         (ssxi-ssb-rel   (string-append mod-str ".ssxi.ssb"))
          (static-base    (string-join (string-split mod-str #\/) "__"))
-         (static-scm-rel (string-append "static/" static-base ".scm"))
          (static-ldd-rel (string-append "static/" static-base ".ldd"))
          (tbl            (make-hash-table)))
-    (for-each (lambda (r) (hash-put! tbl r #t))
-              [ssi-rel ssib-rel ssxi-rel ssxi-ss-rel ssxi-ssb-rel static-scm-rel static-ldd-rel])
+    ;; Derive expected relpaths strictly from emitted Stage-0 outputs and planned
+    ;; native targets (plus disk-present `.ldd` maintained by `write-module-link-options`)
+    ;; so retired `.ssxi` / `.ssxi.ss` / `static/<mod>.scm` / `.o1.dSYM` files are
+    ;; immediately pruned and no phantom paths pollute `cas-projection.sexp`.
     (for-each
       (lambda (f)
         (let (rel (and (string? f) (relativize-under f libdir)))
-          (when rel (hash-put! tbl rel #t))))
+          (when rel
+            (hash-put! tbl rel #t)
+            (cond
+             ((string-suffix? ".ssi" rel)
+              (let (sib (string-append rel "b"))
+                (when (file-exists? (path-expand sib libdir))
+                  (hash-put! tbl sib #t))))
+             ((string-suffix? ".ssxi.ss" rel)
+              (let (sib (string-append rel "b"))
+                (when (file-exists? (path-expand sib libdir))
+                  (hash-put! tbl sib #t))))))))
       emitted-outputs)
+    (when (file-exists? (path-expand static-ldd-rel libdir))
+      (hash-put! tbl static-ldd-rel #t))
     (for-each
       (lambda (job)
         (match job
@@ -994,8 +1023,7 @@
                (hash-put! tbl rel #t)
                (when (string-suffix? ".scm" rel)
                  (let (stem (substring rel 0 (fx- (string-length rel) 4)))
-                   (hash-put! tbl (string-append stem ".o1") #t)
-                   (hash-put! tbl (string-append stem ".o1.dSYM") #t))))))
+                   (hash-put! tbl (string-append stem ".o1") #t))))))
           (else (void))))
       native-jobs)
     (list-sort string<? (hash-keys tbl))))
