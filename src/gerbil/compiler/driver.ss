@@ -2317,61 +2317,141 @@ namespace: gxc
       (with-output-to-scheme-file output-scm
                                   (cut generate-separate-stub ctx builtin-modules))
       (when (current-compile-invoke-gsc)
-        (let (compile-it
-              (lambda ()
-                (let ((private #f))
-                  (def (ensure-private!)
-                    (unless private
-                      (set! private
-                        (create-temporary-directory
-                         [path: (string-append output-scm ".objects") permissions: #o700])))
-                    private)
-                  ;; Writable static directories reuse .c/.o across builds under
-                  ;; a shared lock with atomic publication. Read-only directories
-                  ;; emit into a per-executable private temporary directory.
-                  (def (prepare-module scm)
-                    (let* ((c (replace-extension-with-c scm))
-                           (o (replace-extension-with-object scm))
-                           (lock (string-append o ".lock"))
-                           (ref (path-strip-directory (path-strip-extension scm))))
-                      (def (compile-c output)
-                        ["-c" "-o" output "-module-ref" ref "-linker-name" ref
-                         gsc-c-opts ... scm])
-                      (def (compile-object input output)
-                        (let-values (((cc _) (module-build-options [scm])))
-                          ["-obj" "-o" output cc ... gsc-cc-opts ... gsc-static-opts ...
-                           (gsc-source-include-options [scm]) ... input]))
-                      (def cas-static (__driver-cas-static-hook))
-                      (def (cas-static-cc-opts)
-                        (let-values (((cc _) (module-build-options [scm])))
-                          [cc ... gsc-cc-opts ... gsc-static-opts ...
-                           (gsc-source-include-options [scm]) ...]))
-                      (cond
-                       ;; Reuse depends on freshness, independently of who owns the ID.
-                       ((and (file-exists? c) (file-exists? o)
-                             (not (file-newer? scm c)) (not (file-newer? c o)))
-                        [scm c o])
-                       ((and cas-static (not (writable-lock-path? lock)))
-                        (let* ((tmp (path-expand (path-strip-directory c) (ensure-private!)))
-                               (obj (replace-extension-with-object tmp)))
-                          (unless (cas-static scm tmp obj ref gsc-c-opts (cas-static-cc-opts))
+        (let* ((parallel? (current-compile-parallel))
+               (env-cores (let (n (string->number (getenv "GERBIL_BUILD_CORES" "1")))
+                            (if (and (fixnum? n) (> n 0)) n 1)))
+               (max-prep-workers
+                (cond
+                 ((and (fixnum? parallel?) (> parallel? 0)) parallel?)
+                 (parallel? (min env-cores 4))
+                 (else env-cores)))
+               (compile-it
+                (lambda ()
+                  (let ((private #f)
+                        (private-mx (make-mutex 'separate-private-dir)))
+                    (def (ensure-private!)
+                      (with-lock private-mx
+                        (lambda ()
+                          (unless private
+                            (set! private
+                              (create-temporary-directory
+                               [path: (string-append output-scm ".objects") permissions: #o700])))
+                          private)))
+                    (def (module-fresh? scm)
+                      (let ((c (replace-extension-with-c scm))
+                            (o (replace-extension-with-object scm)))
+                        (and (file-exists? c) (file-exists? o)
+                             (not (file-newer? scm c)) (not (file-newer? c o)))))
+                    ;; Writable static directories reuse .c/.o across builds under
+                    ;; a shared lock with atomic publication. Read-only directories
+                    ;; emit into a per-executable private temporary directory.
+                    (def (prepare-module scm)
+                      (let* ((c (replace-extension-with-c scm))
+                             (o (replace-extension-with-object scm))
+                             (lock (string-append o ".lock"))
+                             (ref (path-strip-directory (path-strip-extension scm))))
+                        (def (compile-c output)
+                          ["-c" "-o" output "-module-ref" ref "-linker-name" ref
+                           gsc-c-opts ... scm])
+                        (def (compile-object input output)
+                          (let-values (((cc _) (module-build-options [scm])))
+                            ["-obj" "-o" output cc ... gsc-cc-opts ... gsc-static-opts ...
+                             (gsc-source-include-options [scm]) ... input]))
+                        (def cas-static (__driver-cas-static-hook))
+                        (def (cas-static-cc-opts)
+                          (let-values (((cc _) (module-build-options [scm])))
+                            [cc ... gsc-cc-opts ... gsc-static-opts ...
+                             (gsc-source-include-options [scm]) ...]))
+                        (cond
+                         ;; Reuse depends on freshness, independently of who owns the ID.
+                         ((and (file-exists? c) (file-exists? o)
+                               (not (file-newer? scm c)) (not (file-newer? c o)))
+                          [scm c o])
+                         ((and cas-static (not (writable-lock-path? lock)))
+                          (let* ((tmp (path-expand (path-strip-directory c) (ensure-private!)))
+                                 (obj (replace-extension-with-object tmp)))
+                            (unless (cas-static scm tmp obj ref gsc-c-opts (cas-static-cc-opts))
+                              (invoke (gerbil-gsc) (compile-c tmp))
+                              (invoke (gerbil-gsc) (compile-object tmp obj)))
+                            [scm tmp obj]))
+                         ((writable-lock-path? lock)
+                          (unless (and cas-static
+                                       (cas-static scm c o ref gsc-c-opts (cas-static-cc-opts)))
+                            (invoke-with-object-file-lock lock c scm (gerbil-gsc) compile-c)
+                            (invoke-with-object-file-lock lock o c (gerbil-gsc) (cut compile-object c <>)))
+                          [scm c o])
+                         (else
+                          (let* ((tmp (path-expand (path-strip-directory c) (ensure-private!)))
+                                 (obj (replace-extension-with-object tmp)))
                             (invoke (gerbil-gsc) (compile-c tmp))
-                            (invoke (gerbil-gsc) (compile-object tmp obj)))
-                          [scm tmp obj]))
-                       ((writable-lock-path? lock)
-                        (unless (and cas-static
-                                     (cas-static scm c o ref gsc-c-opts (cas-static-cc-opts)))
-                          (invoke-with-object-file-lock lock c scm (gerbil-gsc) compile-c)
-                          (invoke-with-object-file-lock lock o c (gerbil-gsc) (cut compile-object c <>)))
-                        [scm c o])
-                       (else
-                        (let* ((tmp (path-expand (path-strip-directory c) (ensure-private!)))
-                               (obj (replace-extension-with-object tmp)))
-                          (invoke (gerbil-gsc) (compile-c tmp))
-                          (invoke (gerbil-gsc) (compile-object tmp obj))
-                          [scm tmp obj])))))
-                  (unwind-protect
-                    (let* ((resolved (map prepare-module link-modules))
+                            (invoke (gerbil-gsc) (compile-object tmp obj))
+                            [scm tmp obj])))))
+                    (def (prepare-modules scms)
+                      (let* ((n (length scms))
+                             (results (make-vector n #f))
+                             (stale []))
+                        (let lp ((rest scms) (i 0))
+                          (match rest
+                            ([scm . more]
+                             (if (module-fresh? scm)
+                               (vector-set! results i
+                                 [scm (replace-extension-with-c scm)
+                                      (replace-extension-with-object scm)])
+                               (set! stale (cons (cons i scm) stale)))
+                             (lp more (fx1+ i)))
+                            (else (void))))
+                        (let ((workers (min max-prep-workers (length stale))))
+                          (cond
+                           ((<= workers 1)
+                            (for-each (lambda (p)
+                                        (vector-set! results (car p) (prepare-module (cdr p))))
+                                      (reverse stale)))
+                           (else
+                            (let* ((ordered
+                                    (list-sort!
+                                     (lambda (a b)
+                                       (> (with-catch (lambda (_) 0) (cut file-size (cdr a)))
+                                          (with-catch (lambda (_) 0) (cut file-size (cdr b)))))
+                                     stale))
+                                   (q ordered)
+                                   (mx (make-mutex 'separate-prepare-queue))
+                                   (failed #f))
+                              (def (next-item!)
+                                (with-lock mx
+                                  (lambda ()
+                                    (if (or failed (null? q))
+                                      #f
+                                      (let (x (car q))
+                                        (set! q (cdr q))
+                                        x)))))
+                              (def (worker-loop)
+                                (let lp ()
+                                  (alet (item (next-item!))
+                                    (vector-set! results (car item) (prepare-module (cdr item)))
+                                    (lp))))
+                              (let ((threads
+                                     (let lp ((k 0) (acc []))
+                                       (if (fx< k workers)
+                                         (lp (fx1+ k)
+                                             (cons
+                                              (thread-start!
+                                               (make-thread
+                                                (lambda ()
+                                                  (with-catch
+                                                   (lambda (exn)
+                                                     (with-lock mx
+                                                       (lambda ()
+                                                         (unless failed (set! failed exn))
+                                                         (set! q []))))
+                                                   worker-loop))
+                                                `(prepare-module: ,k)))
+                                              acc))
+                                         (reverse acc)))))
+                                (for-each join! threads)
+                                (when failed (raise failed)))))))
+                        (vector->list results)))
+                    (unwind-protect
+                      (let* ((resolved (prepare-modules link-modules))
                            (all-scm  (map car resolved))
                            (all-c    (map cadr resolved))
                            (all-o    (map caddr resolved)))
@@ -2402,8 +2482,8 @@ namespace: gxc
                       (for-each delete-file [output-c output_-c output-o output_-o])
                       (delete-exe-stub-files output-scm keep-scm? []))
                     (when (and private (file-exists? private))
-                      (delete-directory* private))))))
-          (if (current-compile-parallel)
+                      (delete-directory* private)))))))
+          (if parallel?
             (add-compile-job! compile-it)
             (compile-it))))))
 
@@ -2763,10 +2843,11 @@ namespace: gxc
             (pretty-print '(%#declare (dependency-pure))))
            ((and (pair? purity) (eq? (car purity) 'impure-macros))
             (pretty-print ['%#declare (cons 'dependency-pure-except (cdr purity))])))
-          (pretty-print code)
+          (write-scheme-forms code)
           (when rt
-            (pretty-print
-             ['%#call ['%#ref 'load-module] ['%#quote rt]]))))))
+            (write
+             ['%#call ['%#ref 'load-module] ['%#quote rt]])
+            (newline))))))
 
   (def (compile-phi part)
     (match part
@@ -2882,25 +2963,38 @@ namespace: gxc
     (reverse (unbox modules))))
 
 ;;; utilities
-(def (emit-scm-code code)
-  (if (or (current-compile-debug) (current-compile-keep-scm))
-    (pretty-print code)
+;; Machine-consumed .ssi and intermediate native .scm files avoid Gambit's
+;; multi-pass 79-column pretty-printer while keeping one top-level form per
+;; line for -track-scheme diagnostics. Keep pretty-print for -S, -keep-scm,
+;; JS targets, and bootstrap regeneration.
+(def (write-scheme-forms form)
+  (if (and (pair? form) (memq (car form) '(begin %#begin)))
     (begin
-      (write code)
+      (display "(")
+      (write (car form))
+      (newline)
+      (for-each (lambda (e) (write e) (newline)) (cdr form))
+      (display ")")
+      (newline))
+    (begin
+      (write form)
       (newline))))
 
 ;; The object file goes in output-dir, or next to path.
 (def (compile-scm-file path code (phi? #f) (inline? phi?) (output-dir #f))
   (verbose "compile " path)
-  (with-output-to-scheme-file path
-    (lambda ()
-      (emit-scm-code
-       `(declare
-          (block)
-          (standard-bindings)
-          (extended-bindings)
-          ,@(if inline? '((inlining-limit 200)) '())))
-      (emit-scm-code code)))
+  (let ((decl `(declare
+                 (block)
+                 (standard-bindings)
+                 (extended-bindings)
+                 ,@(if inline? '((inlining-limit 200)) '())))
+        (emit (if (and (native-phase-section?) (not (current-compile-keep-scm)))
+                write-scheme-forms
+                pretty-print)))
+    (with-output-to-scheme-file path
+      (lambda ()
+        (emit decl)
+        (emit code))))
   ;; Only target C has objects. For js the code of a module stays Scheme: -exe or a loader
   ;; makes the JavaScript, and the compiler runs the code of the macros from the .scm.
   (when (native-phase-section?)
