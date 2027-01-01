@@ -4,12 +4,13 @@
 ;;; libgerbil build script
 
 (import :gerbil/expander
-        (only-in :gerbil/compiler gambit-c-compiler)
+        (only-in :gerbil/compiler gambit-c-compiler preserve-dyld-command)
         :std/build-config
         :std/make
         :std/iter
         :std/sync/wg)
 
+(include "build-gsc-worker.ss")
 (include "../std/build-spec.ss")
 (include "../tools/build-spec.ss")
 
@@ -103,9 +104,25 @@
     ([static-include: modf]
      #f)))
 
-(def (fold-cc-options stdlib-spec)
-  (let (base (string-append "-I " (gerbil-static-dir)))
-    (fold-options "-cc-options" stdlib-spec base)))
+(def (has-static-includes? build-spec)
+  (ormap (match <> ([static-include: _] #t) (else #f)) build-spec))
+
+(def (module-cc-options-table stdlib-spec static-includes?)
+  (let ((base (if static-includes?
+                (string-append "-I " (gerbil-static-dir))
+                ""))
+        (tbl (make-hash-table)))
+    (for-each
+      (lambda (spec)
+        (let (cc (pget "-cc-options" (cdr spec)))
+          (when (and cc (not (string-empty? cc)))
+            (hash-put! tbl
+                       (static-file-path (static-module-scm-file (car spec)))
+                       (if (string-empty? base)
+                         cc
+                         (string-append base " " cc))))))
+      stdlib-spec)
+    (values tbl base)))
 
 (def (write-module-build-options spec)
   (let* ((path (static-file-path (file-replace-extension (static-module-scm-file (car spec)) ".ldd")))
@@ -130,17 +147,6 @@
             (write cc port)))))
      ((file-exists? path)
       (delete-file path)))))
-
-(def (fold-options opt stdlib-spec base)
-  (let lp ((rest stdlib-spec) (result base))
-    (match rest
-      ([spec . rest]
-       (cond
-        ((pget opt (cdr spec))
-         => (lambda (val)
-              (lp rest (string-append result " " val))))
-        (else (lp rest result))))
-      (else result))))
 
 (def (order-modules (all-modules : List)) => List
   (def visited-modules
@@ -356,134 +362,19 @@
       (displayln "process " program " exited with non-zero status " status)
       (error "error executing process" program status))))
 
-(def (build-worker-count)
-  (let (cores (string->number (getenv "GERBIL_BUILD_CORES" "0")))
-    (if (and (number? cores) (> cores 1))
-      cores
-      1)))
-
-(def (make-wg/build-cores)
-  (let (cores (build-worker-count))
-    (if (> cores 1)
-      (make-wg cores)
-      #f)))
-
-(def (stale-static-c? scm-path)
-  (let (c-path (module-c-file scm-path))
-    (or (not (file-exists? c-path))
-        (file-newer? scm-path c-path))))
-
-(def (sort-by-file-size-desc paths)
-  (let (weighted
-        (map (lambda (p) (cons (file-info-size (file-info p)) p))
-             paths))
-    (map cdr (list-sort (lambda (a b) (> (car a) (car b))) weighted))))
-
-(def (gsc-c-worker-script gambit-sharp smp? debug-opts)
-  (let* ((cf-opts (map (lambda (opt)
-                         (string->symbol (substring opt 1 (string-length opt))))
-                       debug-opts))
-         (form
-          `(begin
-             ,@(if smp? '((define-cond-expand-feature |enable-smp|)) '())
-             (include ,gambit-sharp)
-             (define-cond-expand-feature |gerbil-separate-compilation|)
-             (let ((base-features (##cond-expand-features)))
-               (let loop ()
-                 (let ((path (read)))
-                   (if (string? path)
-                     (begin
-                       (##cond-expand-features base-features)
-                       (let ((out (##compile-file-to-target
-                                    path ',cf-opts (path-directory (path-normalize path)))))
-                         (if (not out)
-                           (exit 1)))
-                       (display "__GSC_WORKER_OK__")
-                       (newline)
-                       (force-output)
-                       (loop))
-                     (exit 0))))))))
-    (call-with-output-string (cut write form <>))))
-
-(def (compile-static-c-files scm-paths)
-  (unless (null? scm-paths)
-    (unless +gerbil-gsc+
-      (set! +gerbil-gsc+ (getenv "GERBIL_GSC" default-gerbil-gsc)))
-    (let* ((gambit-sharp (library-file-path "_gambit#.scm"))
-           (script (gsc-c-worker-script gambit-sharp (gerbil-runtime-smp?) gsc-debug-opts))
-           (ordered (sort-by-file-size-desc scm-paths))
-           (n-workers (min (build-worker-count) (length ordered)))
-           (mx (make-mutex))
-           (queue ordered)
-           (failed #f))
-      (def (next-scm!)
-        (mutex-lock! mx)
-        (let (item (and (not failed) (pair? queue) (car queue)))
-          (when item
-            (set! queue (cdr queue)))
-          (mutex-unlock! mx)
-          item))
-      (def (record-failure! exn)
-        (mutex-lock! mx)
-        (unless failed
-          (set! failed exn))
-        (mutex-unlock! mx))
-      (def (run-worker)
-        (let (proc #f)
-          (with-catch
-           (lambda (exn)
-             (when proc
-               (with-catch void (lambda () (close-output-port proc)))
-               (with-catch void (lambda () (process-status proc)))
-               (with-catch void (lambda () (close-port proc))))
-             (record-failure! exn))
-           (lambda ()
-             (set! proc (open-process [path: +gerbil-gsc+
-                                       arguments: ["-e" script]
-                                       stdin-redirection: #t
-                                       stdout-redirection: #t
-                                       stderr-redirection: #f]))
-             (let loop ()
-               (let (scm-path (next-scm!))
-                 (when scm-path
-                   (progress "... compile " scm-path)
-                   (write scm-path proc)
-                   (newline proc)
-                   (force-output proc)
-                   (let wait-ok ()
-                     (let (line (read-line proc))
-                       (cond
-                        ((eof-object? line)
-                         (let (status (process-status proc))
-                           (close-port proc)
-                           (set! proc #f)
-                           (error "error executing process" +gerbil-gsc+ status scm-path)))
-                        ((equal? line "__GSC_WORKER_OK__")
-                         (loop))
-                        (else
-                         (displayln line)
-                         (wait-ok))))))))
-             (write #f proc)
-             (newline proc)
-             (force-output proc)
-             (close-output-port proc)
-             (let (status (process-status proc))
-               (close-port proc)
-               (set! proc #f)
-               (unless (zero? status)
-                 (displayln "process " +gerbil-gsc+ " exited with non-zero status " status)
-                 (error "error executing process" +gerbil-gsc+ status)))))))
-      (if (= n-workers 1)
-        (run-worker)
-        (let (threads (map (lambda (_) (spawn run-worker)) (iota n-workers)))
-          (for-each thread-join! threads)))
-      (when failed
-        (raise failed)))))
+(def (parse-static-gsc-debug-opts opts)
+  (let lp ((rest opts) (acc []))
+    (match rest
+      ([] (reverse acc))
+      (["-debug" . more] (lp more (cons 'debug acc)))
+      (["-debug-source" . more] (lp more (cons 'debug-source acc)))
+      (["-track-scheme" . more] (lp more (cons 'track-scheme acc)))
+      (_ #f))))
 
 (def (build-libgerbil)
   (let* ((build-spec (build-spec))
+         (static-includes? (has-static-includes? build-spec))
          (stdlib-spec (filter-map filter-build-spec build-spec))
-         (cc-options (fold-cc-options stdlib-spec))
          (stdlib-modules (map car stdlib-spec))
          (ordered-modules (order-modules stdlib-modules))
          (ordered-modules (remove-duplicates
@@ -492,7 +383,8 @@
                                    gerbil-compiler
                                    ordered-modules)))
          (paths (map (lambda (id) (static-file-path (static-module-scm-file id))) ordered-modules)))
-    (build-static-objects paths cc-options)
+    (let-values (((cc-table default-cc) (module-cc-options-table stdlib-spec static-includes?)))
+      (build-static-objects paths cc-table default-cc))
     (for-each write-module-build-options stdlib-spec)))
 
 ;; Tools are built after libgerbil. Install their link inputs alongside the
@@ -506,34 +398,59 @@
           (file-newer? scm c) (file-newer? c o))))
   (let (paths (filter stale? (map tool-source tool-modules)))
     (unless (null? paths)
-      (build-static-objects paths (fold-cc-options [])))))
+      (build-static-objects paths (make-hash-table) ""))))
 
-(def (build-static-objects static-module-scm-paths cc-options)
-  (let* ((static-module-c-paths (map module-c-file static-module-scm-paths))
-         (stale-scm-paths
-          (if (null? gsc-debug-opts)
-            (filter stale-static-c? static-module-scm-paths)
-            static-module-scm-paths)))
-    ;; compile each stale .scm to .c using persistent gsc workers that parse
-    ;; _gambit#.scm once per worker, scheduled largest-first.
-    (compile-static-c-files stale-scm-paths)
-
-    ;; build them (largest-first to avoid tail stragglers); compile the first
-    ;; object serially so gambuild-C warms the PCH once before workers fan out.
-    (let (ordered-c (sort-by-file-size-desc static-module-c-paths))
-      (when (pair? ordered-c)
-        (let ((first-c (car ordered-c))
-              (rest-c  (cdr ordered-c)))
-          (progress "... compile " first-c)
-          (invoke-gambuild-obj first-c cc-options)
-          (unless (null? rest-c)
-            (let (wg (make-wg/build-cores))
-              (for (c-path rest-c)
-                (wg-add! wg
-                  (lambda ()
-                    (progress "... compile " c-path)
-                    (invoke-gambuild-obj c-path cc-options))))
-              (wg-wait! wg))))))))
+(def (build-static-objects static-module-scm-paths cc-table default-cc)
+  (let* ((gambit-sharp (library-file-path "_gambit#.scm"))
+         (include-gambit-sharp
+          (string-append "(include " (object->string gambit-sharp) ")"))
+         (smp? (gerbil-runtime-smp?))
+         (gsc-gx-macros
+          (if smp?
+            ["-e" "(define-cond-expand-feature|enable-smp|)"
+             "-e" include-gambit-sharp]
+            ["-e" include-gambit-sharp]))
+         (gsc-gx-features
+          '("-e" "(define-cond-expand-feature|gerbil-separate-compilation|)"))
+         (debug-syms (parse-static-gsc-debug-opts gsc-debug-opts))
+         (cores (build-gsc-worker-cores)))
+    (if (and debug-syms (build-gsc-workers-supported?))
+      (let* ((gsc-bin (or +gerbil-gsc+
+                          (begin
+                            (set! +gerbil-gsc+ (getenv "GERBIL_GSC" default-gerbil-gsc))
+                            +gerbil-gsc+)))
+             (setup-forms
+              `(,@(if smp? '((define-cond-expand-feature |enable-smp|)) '())
+                (define-cond-expand-feature |gerbil-separate-compilation|)
+                (include ,gambit-sharp)))
+             (worker-prog (make-build-gsc-worker-program setup-forms))
+             (compile-opts (append '(obj keep-temp) debug-syms))
+             (jobs (map (lambda (scm-path)
+                          [scm-path compile-opts (hash-ref cc-table scm-path default-cc)])
+                        static-module-scm-paths)))
+        (run-build-gsc-workers! jobs cores gsc-bin worker-prog
+                                (lambda (p) (progress "... compile " p))))
+      (let* ((sorted-paths
+              (map car
+                   (list-sort (lambda (a b) (> (cdr a) (cdr b)))
+                              (map (lambda (p) (cons p (build-gsc-safe-file-size p)))
+                                   static-module-scm-paths))))
+             (wg (if (> cores 1) (make-wg cores) #f)))
+        (for (scm-path sorted-paths)
+          (wg-add! wg
+            (lambda ()
+              (let ((c-path (module-c-file scm-path))
+                    (cc-opts (hash-ref cc-table scm-path default-cc)))
+                (progress "... compile " scm-path)
+                (invoke-gsc ["-c"
+                             gsc-debug-opts ...
+                             gsc-gx-macros ...
+                             gsc-gx-features ...
+                             scm-path])
+                (invoke-gsc (if (string-empty? cc-opts)
+                              ["-obj" c-path]
+                              ["-obj" "-cc-options" cc-opts c-path]))))))
+        (wg-wait! wg)))))
 
 (def (remove-duplicates lst)
   (let lp ((rest lst) (result []))
