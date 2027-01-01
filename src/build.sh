@@ -201,7 +201,8 @@ build_gambit() {
   # gsi and gsc can finish together. Run their Git index updates serially
   # after compilation, including when bootstrapping from a submodule.
   # The C the build leaves, also when it fails, is recorded as its own.
-  if ! (cd gambit && m="make -j ${GERBIL_BUILD_CORES:-1} RC=:" &&
+  if ! (cd gambit && export GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" &&
+    m="make -j ${GERBIL_BUILD_CORES:-1} RC=:" &&
     $m bootstrap &&
     $m bootclean &&
     $m bootstrap &&
@@ -373,7 +374,7 @@ build_stage1 () {
     DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH}" \
     "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
 
-  build_stage1_bach
+  GERBIL_BACH_REUSE_STATIC=1 build_stage1_bach
 }
 
 build_stage1_bach () {
@@ -417,9 +418,13 @@ debug_stage1_bach() {
 }
 
 ## commands
-build_stdlib () {
+build_stdlib_modules () {
   feedback_low "Building stdlib"
   (cd std && gxi ./build.ss) || die
+}
+
+build_stdlib () {
+  build_stdlib_modules
   build_doc_index
 }
 
@@ -531,10 +536,18 @@ build_gerbil() {
   build_boot_gxi   || die
   build_stage0     || die
   build_stage1     || die
-  build_stdlib     || die
   if [ "${windows}" != t ]; then
-    build_libgerbil || die
-    build_lang      || die
+    build_stdlib_modules || die
+    build_doc_index &
+    local pid_doc=$!
+    build_libgerbil
+    local rc_lib=$?
+    local rc_doc=0
+    wait "${pid_doc}" || rc_doc=1
+    [ "${rc_lib}" -eq 0 ] && [ "${rc_doc}" -eq 0 ] || die
+    build_lang || die
+  else
+    build_stdlib || die
   fi
   build_tools      || die
   build_js         || die

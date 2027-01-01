@@ -383,20 +383,54 @@
       (["-track-scheme" . more] (lp more (cons 'track-scheme acc)))
       (_ #f))))
 
+(def (stale-static-c? scm-path)
+  (let (c-path (module-c-file scm-path))
+    (or (not (file-exists? c-path))
+        (file-newer? scm-path c-path))))
+
+(def (stale-static-obj? scm-path)
+  (let ((c-path (module-c-file scm-path))
+        (o-path (module-o-file scm-path)))
+    (or (stale-static-c? scm-path)
+        (not (file-exists? o-path))
+        (file-newer? c-path o-path))))
+
+(def (static-c-track-scheme? c-path)
+  (and (file-exists? c-path)
+       (call-with-input-file c-path
+         (lambda (port)
+           (let lp ()
+             (let (line (read-line port))
+               (cond
+                ((eof-object? line) #f)
+                ((string-prefix? "#line " line) #t)
+                (else (lp)))))))))
+
 (def (build-libgerbil)
   (let* ((build-spec (build-spec))
          (static-includes? (has-static-includes? build-spec))
          (stdlib-spec (filter-map filter-build-spec build-spec))
          (stdlib-modules (map car stdlib-spec))
          (ordered-modules (order-modules stdlib-modules))
-         (ordered-modules (remove-duplicates
-                           (append gerbil-runtime
-                                   gerbil-expander
-                                   gerbil-compiler
-                                   ordered-modules)))
-         (paths (map (lambda (id) (static-file-path (static-module-scm-file id))) ordered-modules)))
-    (let-values (((cc-table default-cc) (module-cc-options-table stdlib-spec static-includes?)))
-      (build-static-objects paths cc-table default-cc))
+         (core-modules (append gerbil-runtime gerbil-expander gerbil-compiler))
+         (ordered-modules (remove-duplicates (append core-modules ordered-modules)))
+         (core-set (list->hash-table-eq (map (lambda (m) (cons (string->symbol m) #t)) core-modules)))
+         (track-scheme? (and (member "-track-scheme" gsc-debug-opts) #t))
+         (force? (let (v (getenv "GERBIL_BUILD_FORCE" #f)) (and v (not (equal? v "")) (not (equal? v "0")))))
+         (paths
+          (filter-map
+            (lambda (id)
+              (let (p (static-file-path (static-module-scm-file id)))
+                (and (or force?
+                         (stale-static-obj? p)
+                         (and (not track-scheme?)
+                              (hash-key? core-set (string->symbol id))
+                              (static-c-track-scheme? (module-c-file p))))
+                     p)))
+            ordered-modules)))
+    (unless (null? paths)
+      (let-values (((cc-table default-cc) (module-cc-options-table stdlib-spec static-includes?)))
+        (build-static-objects paths cc-table default-cc)))
     (for-each write-module-build-options stdlib-spec)))
 
 ;; Tools are built after libgerbil. Install their link inputs alongside the
@@ -404,11 +438,7 @@
 (def (build-tool-objects)
   (def (tool-source name)
     (static-file-path (static-module-scm-file (string-append "gerbil/tools/" name))))
-  (def (stale? scm)
-    (let ((c (module-c-file scm)) (o (module-o-file scm)))
-      (or (not (file-exists? c)) (not (file-exists? o))
-          (file-newer? scm c) (file-newer? c o))))
-  (let (paths (filter stale? (map tool-source tool-modules)))
+  (let (paths (filter stale-static-obj? (map tool-source tool-modules)))
     (unless (null? paths)
       (build-static-objects paths (make-hash-table) ""))))
 

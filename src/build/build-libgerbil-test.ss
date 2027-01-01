@@ -128,7 +128,7 @@
             (delete-file-or-directory dir #t)))))
     (test-case "persistent gsc worker script compiles multiple Scheme files identically to gsc -c"
       (let* ((helpers
-              (call-with-input-file (path-expand "build-libgerbil.ss" (this-source-directory))
+              (call-with-input-file (path-expand "build-gsc-worker.ss" (this-source-directory))
                 (lambda (port)
                   (let loop ((acc []))
                     (let (form (read port))
@@ -136,13 +136,13 @@
                        ((eof-object? form) (reverse acc))
                        ((and (pair? form) (eq? (car form) 'def)
                              (pair? (cadr form))
-                             (memq (caadr form) '(gsc-c-worker-script sort-by-file-size-desc)))
+                             (eq? (caadr form) 'make-build-gsc-worker-program))
                         (loop (cons form acc)))
                        (else (loop acc))))))))
-             (make-script
+             (make-prog
               (:- (parameterize ((current-expander-context (make-top-context)))
                     (eval '(import :gerbil/base))
-                    (eval `(let () ,@helpers gsc-c-worker-script)))
+                    (eval `(let () ,@helpers make-build-gsc-worker-program)))
                   :procedure))
              (gsc (or (getenv "GERBIL_GSC" #f)
                       (path-expand "bin/gsc" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))))
@@ -152,32 +152,30 @@
         (unwind-protect
           (let* ((a (path-expand "a.scm" dir))
                  (b (path-expand "b.scm" dir))
-                 (script (make-script gsharp #f '()))
+                 (script (make-prog `((include ,gsharp))))
                  (proc (open-process [path: gsc
-                                      arguments: ["-e" script]
+                                      arguments: (if (gerbil-runtime-smp?)
+                                                   ["-:p1" "-e" script]
+                                                   ["-e" script])
                                       stdin-redirection: #t
                                       stdout-redirection: #t
                                       stderr-redirection: #f])))
             (call-with-output-file a (cut display "(define (fa x) (+ x 1))\n" <>))
             (call-with-output-file b (cut display "(define (fb x) (* x 2))\n" <>))
             (for-each
-              (lambda (p)
-                (write p proc)
+              (lambda (idx p)
+                (write [idx #f p '(obj keep-temp) ""] proc)
                 (newline proc)
                 (force-output proc)
-                (let loop ()
-                  (let (line (read-line proc))
-                    (check (string? line) => #t)
-                    (unless (equal? line "__GSC_WORKER_OK__")
-                      (loop)))))
-              [a b])
-            (write #f proc)
-            (newline proc)
-            (force-output proc)
+                (let (reply (read proc))
+                  (check (and (pair? reply) (eq? (car reply) 'ok) (eqv? (cadr reply) idx)) => #t)))
+              '(1 2) [a b])
             (close-output-port proc)
             (check (process-status proc) => 0)
             (close-port proc)
             (check (file-exists? (path-expand "a.c" dir)) => #t)
-            (check (file-exists? (path-expand "b.c" dir)) => #t))
+            (check (file-exists? (path-expand "a.o" dir)) => #t)
+            (check (file-exists? (path-expand "b.c" dir)) => #t)
+            (check (file-exists? (path-expand "b.o" dir)) => #t))
           (when (file-exists? dir)
             (delete-file-or-directory dir #t)))))))

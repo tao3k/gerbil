@@ -16,6 +16,12 @@
     ((or windows mingw64 mingw32) #f)
     (else #t)))
 
+(def (build-gsc-worker-command gsc-bin worker-prog)
+  (preserve-dyld-command
+   (if (gerbil-runtime-smp?)
+     [gsc-bin "-:p1" "-e" worker-prog]
+     [gsc-bin "-e" worker-prog])))
+
 (def (build-gsc-close-worker! proc)
   (when proc
     (with-catch void (cut close-output-port proc))
@@ -106,7 +112,7 @@
             (set! failed exn)
             (set! queue [])))))
     (def (spawn-worker)
-      (let (cmd (preserve-dyld-command [gsc-bin "-e" worker-prog]))
+      (let (cmd (build-gsc-worker-command gsc-bin worker-prog))
         (open-process [path: (car cmd)
                        arguments: (cdr cmd)
                        stdin-redirection: #t
