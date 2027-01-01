@@ -44,6 +44,102 @@ namespace: gx
 (def current-expander-postpone-bodies?
   (make-parameter #f))
 
+;; Active deferred phase-section loaders when importing compiled .ssi interfaces.
+(def current-ssi-deferred-syntax
+  (make-parameter #f))
+(def current-ssi-deferred-types
+  (make-parameter #f))
+(def __deferred-module-syntax
+  (make-hash-table-eq weak-keys: #t))
+
+;; Deferred syntax sections (~1, ~2, ...) for a compiled .ssi module.
+;; Each entry in mods is [mod-path ctx phi expander-path].
+(defstruct deferred-syntax-box (mods deps loaded?)
+  final: #t)
+
+;; Lazy placeholder stored in syntax-binding raw-e for compiled .ssi macros.
+(defstruct deferred-syntax-value (box sym ctx phi)
+  final: #t)
+
+;; Deferred type sections (~0~types, ~1~types, ...) for a compiled .ssi block.
+(defstruct deferred-type-box (mods pending ctx phi marks path syntax-box binder saved-props type-binds loaded?)
+  final: #t)
+
+(def (force-deferred-syntax-box! box)
+  (unless (&deferred-syntax-box-loaded? box)
+    (set! (&deferred-syntax-box-loaded? box) #t)
+    (let ((deps (&deferred-syntax-box-deps box))
+          (mods (reverse (&deferred-syntax-box-mods box))))
+      (set! (&deferred-syntax-box-deps box) [])
+      (set! (&deferred-syntax-box-mods box) [])
+      (for-each force-deferred-syntax-box! deps)
+      (for-each
+        (lambda (entry)
+          (match entry
+            ([mod ctx phi path]
+             (parameterize ((current-expander-context ctx)
+                            (current-expander-phi phi)
+                            (current-expander-marks [])
+                            (current-expander-path path)
+                            (current-ssi-deferred-syntax #f)
+                            (current-ssi-deferred-types #f))
+               (load-module mod)))))
+        mods))))
+
+(def (force-deferred-module-syntax! ctx)
+  (when (module-context? ctx)
+    (alet (box (hash-get __deferred-module-syntax ctx))
+      (hash-remove! __deferred-module-syntax ctx)
+      (force-deferred-syntax-box! box))))
+
+(def (force-deferred-syntax-value! bind val)
+  (force-deferred-syntax-box! (&deferred-syntax-value-box val))
+  (let* ((sym (&deferred-syntax-value-sym val))
+         (v (##global-var-ref (##make-global-var sym)))
+         (raw (if (eq? v #!unbound)
+                (eval-syntax (core-quote-syntax sym))
+                v))
+         (resolved (if (or (expander? raw) (expander-context? raw))
+                     raw
+                     (make-user-expander raw
+                                         (&deferred-syntax-value-ctx val)
+                                         (&deferred-syntax-value-phi val)))))
+    (&syntax-binding-raw-e-set! bind resolved)
+    resolved))
+
+(def (force-deferred-types! box)
+  (unless (&deferred-type-box-loaded? box)
+    (set! (&deferred-type-box-loaded? box) #t)
+    (for-each
+      (lambda (b)
+        (when (eq? (&runtime-binding-raw-type b) box)
+          (&runtime-binding-raw-type-set! b #f)))
+      (&deferred-type-box-type-binds box))
+    (for-each
+      (lambda (entry)
+        (let (b (car entry))
+          (when (eq? (&binding-raw-properties b) box)
+            (&binding-raw-properties-set! b (cdr entry)))))
+      (&deferred-type-box-saved-props box))
+    (let ((sbox (&deferred-type-box-syntax-box box))
+          (mods (reverse (&deferred-type-box-mods box)))
+          (pending (&deferred-type-box-pending box))
+          (binder (&deferred-type-box-binder box)))
+      (set! (&deferred-type-box-type-binds box) [])
+      (set! (&deferred-type-box-saved-props box) [])
+      (set! (&deferred-type-box-mods box) [])
+      (set! (&deferred-type-box-pending box) [])
+      (when (and sbox (fx> (&deferred-type-box-phi box) 0))
+        (force-deferred-syntax-box! sbox))
+      (parameterize ((current-expander-context (&deferred-type-box-ctx box))
+                     (current-expander-phi (&deferred-type-box-phi box))
+                     (current-expander-marks (&deferred-type-box-marks box))
+                     (current-expander-path (&deferred-type-box-path box))
+                     (current-ssi-deferred-syntax #f)
+                     (current-ssi-deferred-types #f))
+        (for-each load-module mods)
+        (binder pending)))))
+
 ;; The target of the code that this expander compiles: by default, its own target, so
 ;; gxi expands for C and Gerbil in JavaScript for js. The compiler sets it for each module.
 (def current-compilation-target
@@ -99,7 +195,7 @@ namespace: gx
       (set! self.super super))))
 
 ;; bindings
-(defstruct binding (id key phi properties)
+(defstruct binding (id key phi raw-properties)
   print: (id)
   constructor: :init!)
 
@@ -110,7 +206,7 @@ namespace: gx
     (set! self.phi phi)))
 
 ;; runtime bindings
-(defstruct (runtime-binding binding) (type macro mutable?)
+(defstruct (runtime-binding binding) (raw-type macro mutable?)
   print: ())
 (defstruct (local-binding runtime-binding) ())
 (defstruct (top-binding runtime-binding) ())
@@ -132,7 +228,7 @@ namespace: gx
   binding:::init!)
 
 ;; compile time bindings
-(defstruct (syntax-binding binding) (e)
+(defstruct (syntax-binding binding) (raw-e)
   final: #t print: ())
 (defstruct (import-binding binding) (e context weak?)
   final: #t print: ())
@@ -142,7 +238,7 @@ namespace: gx
 (defmethod {:init! syntax-binding}
   (lambda (self id key phi e)
     (binding:::init! self id key phi)
-    (set! self.e e)))
+    (set! self.raw-e e)))
 (defmethod {:init! import-binding}
   (lambda (self id key phi e ctx weak?)
     (binding:::init! self id key phi)
@@ -153,6 +249,52 @@ namespace: gx
   (lambda (self id key phi e)
     (binding:::init! self id key phi)
     (set! self.e e)))
+
+;; Transparent lazy accessors for deferred .ssi type and syntax sections.
+(def (binding-properties b)
+  (let (v (binding-raw-properties b))
+    (if (deferred-type-box? v)
+      (begin (force-deferred-types! v) (&binding-raw-properties b))
+      v)))
+(def (&binding-properties b)
+  (let (v (&binding-raw-properties b))
+    (if (deferred-type-box? v)
+      (begin (force-deferred-types! v) (&binding-raw-properties b))
+      v)))
+(def (binding-properties-set! b v)
+  (binding-raw-properties-set! b v))
+(def (&binding-properties-set! b v)
+  (&binding-raw-properties-set! b v))
+
+(def (runtime-binding-type b)
+  (let (v (runtime-binding-raw-type b))
+    (if (deferred-type-box? v)
+      (begin (force-deferred-types! v) (&runtime-binding-raw-type b))
+      v)))
+(def (&runtime-binding-type b)
+  (let (v (&runtime-binding-raw-type b))
+    (if (deferred-type-box? v)
+      (begin (force-deferred-types! v) (&runtime-binding-raw-type b))
+      v)))
+(def (runtime-binding-type-set! b v)
+  (runtime-binding-raw-type-set! b v))
+(def (&runtime-binding-type-set! b v)
+  (&runtime-binding-raw-type-set! b v))
+
+(def (syntax-binding-e b)
+  (let (v (syntax-binding-raw-e b))
+    (if (deferred-syntax-value? v)
+      (force-deferred-syntax-value! b v)
+      v)))
+(def (&syntax-binding-e b)
+  (let (v (&syntax-binding-raw-e b))
+    (if (deferred-syntax-value? v)
+      (force-deferred-syntax-value! b v)
+      v)))
+(def (syntax-binding-e-set! b v)
+  (syntax-binding-raw-e-set! b v))
+(def (&syntax-binding-e-set! b v)
+  (&syntax-binding-raw-e-set! b v))
 
 ;; expanders [syntax-binding-e]
 (defstruct expander (e)
@@ -834,17 +976,25 @@ namespace: gx
   (and (syntax-binding? bind)
        (is? (&syntax-binding-e bind))))
 
+;; Expander kinds that never originate from compiled .ssi %#define-syntax
+;; extern references (core forms and private module features).
+(def (eager-expander-binding? bind is?)
+  (and (syntax-binding? bind)
+       (let (e (&syntax-binding-raw-e bind))
+         (and (not (deferred-syntax-value? e))
+              (is? e)))))
+
 (def (core-expander-binding? bind)
-  (expander-binding? bind core-expander?))
+  (eager-expander-binding? bind core-expander?))
 (def (expression-form-binding? bind)
-  (expander-binding? bind expression-form?))
+  (eager-expander-binding? bind expression-form?))
 (def (direct-special-form-binding? bind)
   (def (direct-special-form? obj)
     (direct-instance? special-form::t obj))
-  (expander-binding? bind direct-special-form?))
+  (eager-expander-binding? bind direct-special-form?))
 
 (def (special-form-binding? bind)
-  (expander-binding? bind special-form?))
+  (eager-expander-binding? bind special-form?))
 
 
 (def (feature-binding? bind)
@@ -854,7 +1004,7 @@ namespace: gx
   (expander-binding? bind feature?))
 
 (def (private-feature-binding? bind)
-  (expander-binding? bind private-feature-expander?))
+  (eager-expander-binding? bind private-feature-expander?))
 
 (def (core-bound-identifier? id (bound? core-expander-binding?))
   (and (identifier? id)
