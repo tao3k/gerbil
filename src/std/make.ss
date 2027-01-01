@@ -441,8 +441,18 @@ TODO:
            ([_ . tail] (lp tail))
            (else #t)))))
 
-(def (__execute-native-job/cas! job (srcdir :? :string := #f) (libdir :? :string := #f) (run #f))
-  (let (cas-ops (__resolve-make-cas-ops))
+(def (__bypass-driver-cas-dyn-hook full tmp-path stem o1-name rt-opts compile-opts _srcdir _libdir run)
+  (run (gerbil-gsc)
+       [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+        rt-opts ...
+        "-module-ref" stem
+        "-linker-name" o1-name
+        "-o" tmp-path
+        compile-opts ...
+        full]))
+
+(def (__execute-native-job/cas! job (srcdir :? :string := #f) (libdir :? :string := #f) (run #f) (force? : :boolean := #f))
+  (let (cas-ops (and (not force?) (__resolve-make-cas-ops)))
     (match job
       (['gsc 1 path directory program options]
        (if (and cas-ops (__canonical-c-native-job? path options))
@@ -463,9 +473,14 @@ TODO:
              ((vector-ref cas-ops 3) full o1-path stem o1-name rt-opts c-opts
               srcdir libdir run)
              (__purge-shadow-o2+! dir stem)))
-         (if run
-           (execute-native-compile-job! job run)
-           (execute-native-compile-job! job))))
+         (let (exec! (lambda ()
+                       (if run
+                         (execute-native-compile-job! job run)
+                         (execute-native-compile-job! job))))
+           (if force?
+             (parameterize ((current-compile-dynamic-cas-hook __bypass-driver-cas-dyn-hook))
+               (exec!))
+             (exec!)))))
       (else
        (if run
          (execute-native-compile-job! job run)
@@ -1407,7 +1422,8 @@ TODO:
            (lambda (program args)
              (run-native-compile-pooled! srcpath
                (string-append stem "-native-" (number->string idx))
-               program args state)))
+               program args state))
+           (settings-force config))
          (loop more (fx1+ idx)))
         (else (void)))))))
 
@@ -1837,6 +1853,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
       (def policy (settings-dependency-processes config))
       (def checked (make-hash-table-eq))
       (def cas-ops (and (eq? (settings-target config) 'C)
+                        (not (settings-force config))
                         (let (ops (__resolve-make-cas-ops))
                           (and ops (fx>= (vector-length ops) 9) ops))))
       (def srcdir-abs (path-expand (settings-srcdir config)))
@@ -2109,7 +2126,8 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                     (path-expand (settings-libdir config))
                     (lambda (program args)
                       (run-native-compile-pooled! task.srcpath task.stem
-                        program args state)))
+                        program args state))
+                    (settings-force config))
                   (alet (done! task.on-done)
                     (done!))))))
             (finally
@@ -2545,11 +2563,17 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                  (jobs (source-build-native-jobs res)))
             (sched! srcpath stem jobs)))
          ((not cas-ops)
-          (with-make-expander-prelude
-            (lambda ()
-              (if s0-mx
-                (with-lock s0-mx (lambda () (compile-module srcpath gxc-opts)))
-                (compile-module srcpath gxc-opts)))))
+          (let (do-compile!
+                (lambda ()
+                  (with-make-expander-prelude
+                    (lambda ()
+                      (if s0-mx
+                        (with-lock s0-mx (lambda () (compile-module srcpath gxc-opts)))
+                        (compile-module srcpath gxc-opts))))))
+            (if (settings-force config)
+              (parameterize ((current-compile-dynamic-cas-hook __bypass-driver-cas-dyn-hook))
+                (do-compile!))
+              (do-compile!))))
          (else
           (let* ((libdir (path-expand (settings-libdir config)))
                  (srcdir (path-expand (settings-srcdir config)))
@@ -2566,7 +2590,7 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
                   (lambda (jobs)
                     (if (and sched! stem)
                       (sched! srcpath stem jobs)
-                      (for-each (cut __execute-native-job/cas! <> srcdir libdir #f) jobs)))))
+                      (for-each (cut __execute-native-job/cas! <> srcdir libdir #f (settings-force config)) jobs)))))
             (if (and (pair? cas-try) (eq? (car cas-try) 'hit))
               (dispatch-jobs! (cadddr cas-try))
               (let* ((pre-key (and (pair? cas-try) (eq? (car cas-try) 'miss) (cadr cas-try)))

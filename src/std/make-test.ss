@@ -1629,4 +1629,48 @@ END
     (test-case "source-evaluated module loader stubs skip native .o1 and purge stale objects"
       (test-source-loader-stub))
     (test-case "parallel syntactic discovery with mixed fallback and early gxc-pool teardown"
-      (test-parallel-syntactic-discovery-and-pool-teardown))))
+      (test-parallel-syntactic-discovery-and-pool-teardown))
+    (test-case "force: #t bypasses discovery, Stage-0, and native .o1 CAS"
+      (test-force-bypasses-cas))))
+
+(def (test-force-bypasses-cas)
+  (call-with-temporary-directory "gerbil-make-force-cas-"
+    (lambda (directory)
+      (def srcdir (path-expand "src" directory))
+      (def libdir (path-expand "lib" directory))
+      (def bindir (path-expand "bin" directory))
+      (def casdir (path-expand "cas" directory))
+      (def prefix (path-strip-directory directory))
+      (def saved-dir (getenv "GERBIL_CAS_DIR" #f))
+      (def saved-cas (getenv "GERBIL_CAS" #f))
+      (def saved-lp  (load-path))
+      (create-directory* srcdir)
+      (try
+       (setenv "GERBIL_CAS_DIR" casdir)
+       (setenv "GERBIL_CAS" "on")
+       (set-load-path! (cons srcdir (cons libdir saved-lp)))
+       (call-with-output-file (path-expand "gerbil.pkg" srcdir)
+         (cut write [package: (make-symbol prefix) prelude: ':gerbil/base] <>))
+       (write-file-string (path-expand "m.ss" srcdir)
+         "(export answer)\n(def answer 77)\n")
+       ;; Warm CAS on initial build
+       (with-output-to-string
+         (lambda ()
+           (make '("m") srcdir: srcdir libdir: libdir bindir: bindir processes: #f)))
+       (check (compiled-answer libdir (make-symbol ":" prefix "/m")) => 77)
+       ;; Snapshot shard/whole-hit stats before forced rebuild
+       (let* ((cas-stats-fn (eval 'std/make/cas/sharding#cas-shard-stats))
+              (s0-stats-fn  (eval 'std/make/cas/projection#cas-projection-stats))
+              (before-wh    (cadr (memq whole-hits: (cas-stats-fn))))
+              (before-s0    (cadr (memq stage0-hits: (s0-stats-fn)))))
+         ;; Forced rebuild MUST bypass Stage-0 AND native .o1 CAS (zero new hits!)
+         (with-output-to-string
+           (lambda ()
+             (make '("m") srcdir: srcdir libdir: libdir bindir: bindir processes: #f force: #t)))
+         (check (cadr (memq whole-hits: (cas-stats-fn))) => before-wh)
+         (check (cadr (memq stage0-hits: (s0-stats-fn))) => before-s0)
+         (check (compiled-answer libdir (make-symbol ":" prefix "/m")) => 77))
+       (finally
+        (if saved-dir (setenv "GERBIL_CAS_DIR" saved-dir) (setenv "GERBIL_CAS_DIR"))
+        (if saved-cas (setenv "GERBIL_CAS" saved-cas) (setenv "GERBIL_CAS"))
+        (set-load-path! saved-lp))))))

@@ -532,6 +532,29 @@
   (:- (and (or (member "-pkg-config" opts) (member "-pkg-config-path" opts)) #t)
       :boolean))
 
+(def (cc-opts-have-header-include? (opts : List))
+  => :boolean
+  (:- (and (ormap (lambda (f)
+                    (and (string? f)
+                         (or (string=? f "-include")
+                             (string=? f "-imacros")
+                             (string-prefix? "-include" f)
+                             (string-prefix? "-imacros" f))))
+                  opts)
+           #t)
+      :boolean))
+
+(def (scm-file-has-meta-info? (scm-path : :string))
+  => :boolean
+  (:- (with-catch
+       (lambda (_) #f)
+       (lambda ()
+         (let (s (read-file-string scm-path))
+           (and (or (string-contains s "(##meta-info")
+                    (string-contains s "(meta-info"))
+                #t))))
+      :boolean))
+
 ;; Mirror Gambit's `gambuild-C` sharding guard: never slice a C module when
 ;; sharding was explicitly disabled (`GAMBIT_SHARD_LD_R=""`), when compiling with
 ;; `c2m`, or when `-D___SINGLE_HOST*`, `-D___GAMBIT_SHARD*`, or `-flto*` is active
@@ -838,14 +861,18 @@
                (and (string-contains arg ".so.") #t)))
       :boolean))
 
-(def (resolve-lib-in-dirs (name : :string) (dirs : List))
+(def (resolve-lib-in-dirs (name : :string) (dirs : List) (static-only? : :boolean := #f))
   => (Maybe :string)
-  (let ((cands (if (and (fx> (string-length name) 1)
-                        (char=? (string-ref name 0) #\:))
-                 [(substring name 1 (string-length name))]
+  (let ((cands (cond
+                ((and (fx> (string-length name) 1)
+                      (char=? (string-ref name 0) #\:))
+                 [(substring name 1 (string-length name))])
+                (static-only?
+                 [(string-append "lib" name ".a")])
+                (else
                  [(string-append "lib" name ".dylib")
                   (string-append "lib" name ".so")
-                  (string-append "lib" name ".a")])))
+                  (string-append "lib" name ".a")]))))
     (let lp ((ds dirs :- List))
       (if (null? ds)
         #f
@@ -857,6 +884,20 @@
                 (if (file-exists? p)
                   p
                   (clp (cdr cs)))))))))))
+
+(def (resolve-framework-in-dirs (name : :string) (dirs : List))
+  => (Maybe :string)
+  (let ((fw-dir (string-append name ".framework")))
+    (let lp ((ds dirs :- List))
+      (if (null? ds)
+        #f
+        (let* ((d  (: (car ds) :string))
+               (p1 (path-expand (string-append fw-dir "/" name) d))
+               (p2 (path-expand (string-append fw-dir "/Versions/Current/" name) d)))
+          (cond
+           ((file-exists? p1) p1)
+           ((file-exists? p2) p2)
+           (else (lp (cdr ds)))))))))
 
 (def (expand-wl-linker-tokens (args : List))
   => List
@@ -876,17 +917,26 @@
                    (if (and raw (not (string-empty? raw)))
                      (filter (lambda (s) (not (string-empty? s))) (string-split raw #\:))
                      '())))
-         (flat-args    (expand-wl-linker-tokens args))
-         (search-dirs  '())
-         (lib-names    '())
-         (direct-files '()))
+         (flat-args       (expand-wl-linker-tokens args))
+         (search-dirs     '())
+         (framework-dirs  '())
+         (framework-names '())
+         (lib-entries     '())
+         (direct-files    '())
+         (static-mode?    #f))
     (let lp ((xs flat-args :- List))
       (match xs
         (["-L" dir . rest]
          (set! search-dirs (cons (: dir :string) search-dirs))
          (lp rest))
         (["-l" nm . rest]
-         (set! lib-names (cons (: nm :string) lib-names))
+         (set! lib-entries (cons (cons (: nm :string) static-mode?) lib-entries))
+         (lp rest))
+        (["-F" dir . rest]
+         (set! framework-dirs (cons (: dir :string) framework-dirs))
+         (lp rest))
+        (["-framework" nm . rest]
+         (set! framework-names (cons (: nm :string) framework-names))
          (lp rest))
         ([flag path . rest]
          (if (and (string? flag)
@@ -898,31 +948,50 @@
              (lp rest))
            (let (s (: flag :string))
              (cond
+              ((member s '("-static" "-Bstatic" "-dn" "-non_shared"))
+               (set! static-mode? #t))
+              ((member s '("-Bdynamic" "-dy" "-call_shared"))
+               (set! static-mode? #f))
               ((and (string-prefix? "-L" s) (fx> (string-length s) 2))
                (set! search-dirs (cons (substring s 2 (string-length s)) search-dirs)))
+              ((and (string-prefix? "-F" s) (fx> (string-length s) 2))
+               (set! framework-dirs (cons (substring s 2 (string-length s)) framework-dirs)))
               ((and (string-prefix? "-l" s) (fx> (string-length s) 2))
-               (set! lib-names (cons (substring s 2 (string-length s)) lib-names)))
+               (set! lib-entries (cons (cons (substring s 2 (string-length s)) static-mode?) lib-entries)))
               ((and (external-lib-file-path? s) (file-exists? s))
                (set! direct-files (cons s direct-files))))
              (lp (cons path rest)))))
         ([a . rest]
          (let (s (: a :string))
            (cond
+            ((member s '("-static" "-Bstatic" "-dn" "-non_shared"))
+             (set! static-mode? #t))
+            ((member s '("-Bdynamic" "-dy" "-call_shared"))
+             (set! static-mode? #f))
             ((and (string-prefix? "-L" s) (fx> (string-length s) 2))
              (set! search-dirs (cons (substring s 2 (string-length s)) search-dirs)))
+            ((and (string-prefix? "-F" s) (fx> (string-length s) 2))
+             (set! framework-dirs (cons (substring s 2 (string-length s)) framework-dirs)))
             ((and (string-prefix? "-l" s) (fx> (string-length s) 2))
-             (set! lib-names (cons (substring s 2 (string-length s)) lib-names)))
+             (set! lib-entries (cons (cons (substring s 2 (string-length s)) static-mode?) lib-entries)))
             ((and (external-lib-file-path? s) (file-exists? s))
              (set! direct-files (cons s direct-files)))))
          (lp rest))
         (else (void))))
-    (let* ((dirs (append (reverse search-dirs) env-lp))
-           (resolved
-            (foldl (lambda (nm acc)
-                     (let (p (resolve-lib-in-dirs nm dirs))
+    (let* ((dirs    (append (reverse search-dirs) env-lp))
+           (fw-dirs (reverse framework-dirs))
+           (res-libs
+            (foldl (lambda (entry acc)
+                     (let (p (resolve-lib-in-dirs (: (car entry) :string) dirs (: (cdr entry) :boolean)))
                        (if p (cons p acc) acc)))
                    direct-files
-                   (reverse lib-names)))
+                   (reverse lib-entries)))
+           (resolved
+            (foldl (lambda (nm acc)
+                     (let (p (resolve-framework-in-dirs (: nm :string) fw-dirs))
+                       (if p (cons p acc) acc)))
+                   res-libs
+                   (reverse framework-names)))
            (seen (make-hash-table))
            (digs '()))
       (for-each
@@ -953,12 +1022,43 @@
                                      fallback-run: (fallback-run :? :procedure := #f))
   => :symbol
   (using (tc (cas-current-toolchain) :- CasToolchain)
-    (let-values (((scm-dig ffi? _nh) (cas-scm-file-info scm-path store)))
+    (let-values (((scm-dig raw-ffi? _nh) (cas-scm-file-info scm-path store)))
       (unless (string? scm-dig)
         (error "missing Scheme input for native compile" scm-path))
+      (if (gsc-opts-have-pkg-config? compile-opts)
+        ;; CLI `-pkg-config` / `-pkg-config-path` resolves dynamic external flags/libs
+        ;; outside CAS input digestion: fail closed (never serve or publish into CAS).
+        (let ((work-dir (path-expand (string-append ".dynpc." (number->string (cas-getpid)) "." stem
+                                                    "." (number->string (random-integer 1000000)))
+                                     (path-expand "tmp" (cas-store-root store))))
+              (runner   (or fallback-run
+                            (lambda (prog args)
+                              (run-process [prog args ...]
+                                           stdin-redirection: #f
+                                           stdout-redirection: #f
+                                           stderr-redirection: #f
+                                           coprocess: void)))))
+          (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
+          (create-directory* work-dir)
+          (:- (unwind-protect
+                (let (tmp-o1 (path-expand o1-name work-dir))
+                  (runner tc.gsc-path
+                          [(if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                           rt-opts ...
+                           "-module-ref" stem
+                           "-linker-name" o1-name
+                           "-o" tmp-o1
+                           compile-opts ...
+                           scm-path])
+                  (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
+                  'pkg-config-built)
+                (when (file-exists? work-dir)
+                  (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
+              :symbol))
       (let* ((ld-prelude     (extract-gsc-flag-values "-ld-options-prelude" compile-opts))
              (ld-opts        (extract-gsc-flag-values "-ld-options" compile-opts))
              (cc-opts        (extract-gsc-flag-values "-cc-options" compile-opts))
+             (ffi?           (or raw-ffi? (cc-opts-have-header-include? cc-opts)))
              (simple-cc?     (or (null? cc-opts) (equal? cc-opts '("-g"))))
              (direct-mir?    (and (not ffi?)
                                   simple-cc?
@@ -1246,7 +1346,8 @@
                       (let ((out-ns   (or (cas-file-mtime-ns tmp-o1) 0))
                             (o1-fmt   (cas-detect-o1-format tmp-o1))
                             (o1-dig   #f)
-                            (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                            (same-in? (and (not (and ffi? (scm-file-has-meta-info? scm-path)))
+                                           (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
                                            (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
                                              (and (string? post-dig) (string=? scm-dig post-dig)))
                                            (equal? (cas-resolve-external-lib-digests store (append ld-prelude ld-opts))
@@ -1276,7 +1377,7 @@
                         (if (or direct-mir? gsc-fast-dyn?) 'gsc-fast-built 'fallback-built))))
                   (when (file-exists? work-dir)
                     (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
-                :symbol)))))))
+                :symbol))))))))
 
 (def (cas-compile-static-module-cached! (store      : CasStore)
                                         (scm-path   : :string)
@@ -1285,19 +1386,26 @@
                                         (ref        : :string)
                                         (gsc-c-opts : List)
                                         (cc-opts    : List)
-                                        track: (track : :symbol := 'prod)
-                                        lease: (lease :? CasLease := #f))
+                                        track:     (track     : :symbol := 'prod)
+                                        lease:     (lease     :? CasLease := #f)
+                                        lock-path: (lock-path :? :string := #f))
   => :boolean
   (using (tc (cas-current-toolchain) :- CasToolchain)
-    (let-values (((scm-dig ffi? _nh) (cas-scm-file-info scm-path store)))
+    (let-values (((scm-dig raw-ffi? _nh) (cas-scm-file-info scm-path store)))
       (if (or (not (string? scm-dig))
               (string-empty? tc.cc)
               (gsc-opts-have-pkg-config? cc-opts))
         #f
         (let* ((norm-cc-opts (normalize-gsc-or-raw-cc-opts cc-opts))
+               (ffi?         (or raw-ffi? (cc-opts-have-header-include? norm-cc-opts)))
                (tc-epoch     (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
                (refresh?     (cas-refresh-mode?))
                (bmir-dest    (string-append o-dest ".mir.bmir"))
+               (with-out-lock
+                (lambda (thunk)
+                  (if (and lock-path (not (string-empty? lock-path)))
+                    (cas-with-file-lock lock-path thunk)
+                    (thunk))))
                (base-k
                 (cas-sha256-hex-string
                  (call-with-output-string
@@ -1313,20 +1421,22 @@
           (if (cas-try-materialize-hit! store found 2
                 (lambda (hm)
                   (using (m hm :- CasManifest)
-                    (cas-materialize-entry! store (car m.outputs) c-dest
-                                            executable?: #f writable?: #t)
-                    (cas-materialize-entry! store (cadr m.outputs) o-dest
-                                            executable?: #f writable?: #t)
-                    (cas-touch-file-now! c-dest)
-                    (cas-touch-file-now! o-dest)
-                    (if (and (pair? (cddr m.outputs))
-                             (string=? (: (vector-ref (caddr m.outputs) 0) :string) "mod.o.mir.bmir"))
-                      (begin
-                        (cas-materialize-entry! store (caddr m.outputs) bmir-dest
+                    (with-out-lock
+                      (lambda ()
+                        (cas-materialize-entry! store (car m.outputs) c-dest
                                                 executable?: #f writable?: #t)
-                        (cas-touch-file-now! bmir-dest))
-                      (when (file-exists? bmir-dest)
-                        (with-catch void (lambda () (delete-file bmir-dest)))))
+                        (cas-materialize-entry! store (cadr m.outputs) o-dest
+                                                executable?: #f writable?: #t)
+                        (cas-touch-file-now! c-dest)
+                        (cas-touch-file-now! o-dest)
+                        (if (and (pair? (cddr m.outputs))
+                                 (string=? (: (vector-ref (caddr m.outputs) 0) :string) "mod.o.mir.bmir"))
+                          (begin
+                            (cas-materialize-entry! store (caddr m.outputs) bmir-dest
+                                                    executable?: #f writable?: #t)
+                            (cas-touch-file-now! bmir-dest))
+                          (when (file-exists? bmir-dest)
+                            (with-catch void (lambda () (delete-file bmir-dest)))))))
                     (atomic-fxbox-fetch-add! +whole-hits-box+ 1 'relaxed))))
             #t
             (let (work-dir (path-expand (string-append ".st." (number->string (cas-getpid)) "."
@@ -1418,12 +1528,14 @@
                                    lease
                                    detect-drift?: refresh?)))
                               (cas-reset-toolchain-faults! store tc.abi-key))
-                            (cas-atomic-place-file! tmp-c c-dest executable?: #f)
-                            (cas-atomic-place-file! tmp-o o-dest executable?: #f)
-                            (if (and tmp-bmir (file-exists? tmp-bmir))
-                              (cas-atomic-place-file! tmp-bmir bmir-dest executable?: #f)
-                              (when (file-exists? bmir-dest)
-                                (with-catch void (lambda () (delete-file bmir-dest)))))
+                            (with-out-lock
+                              (lambda ()
+                                (cas-atomic-place-file! tmp-c c-dest executable?: #f)
+                                (cas-atomic-place-file! tmp-o o-dest executable?: #f)
+                                (if (and tmp-bmir (file-exists? tmp-bmir))
+                                  (cas-atomic-place-file! tmp-bmir bmir-dest executable?: #f)
+                                  (when (file-exists? bmir-dest)
+                                    (with-catch void (lambda () (delete-file bmir-dest)))))))
                             #t))))
                     (when (file-exists? work-dir)
                       (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))

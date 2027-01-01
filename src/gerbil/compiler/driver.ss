@@ -2753,7 +2753,9 @@ namespace: gxc
                             [scm tmp obj]))
                          ((writable-lock-path? lock)
                           (unless (and cas-static
-                                       (cas-static scm c o ref gsc-c-opts (cas-static-cc-opts)))
+                                       (if (current-compile-static-cas-hook)
+                                         (cas-static scm c o ref gsc-c-opts (cas-static-cc-opts))
+                                         (cas-static scm c o ref gsc-c-opts (cas-static-cc-opts) lock)))
                             (invoke-with-object-file-lock lock c scm (gerbil-gsc) compile-c)
                             (invoke-with-object-file-lock lock o c (gerbil-gsc) (cut compile-object c <>)))
                           [scm c o])

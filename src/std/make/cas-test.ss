@@ -2605,4 +2605,128 @@
                          ;; Edit ONLY nested `_gambit/sub.h` newer than `gambit.h.pch` -> MUST return #f!
                          (write-file-string sub-h "/* sub v2 newer */\n")
                          (file-last-access-and-modification-times-set! sub-h new-t new-t)
-                         (check (cas-toolchain-prebuilt-pch-valid? fake-tc "") => #f))))))))))
+                         (check (cas-toolchain-prebuilt-pch-valid? fake-tc "") => #f))))
+
+                   ;; 39. Embedded `(##meta-info ...)` FFI Detection, CLI `-pkg-config` Fail-Closed,
+                   ;;     `-cc-options "-include hdr.h"` Header Tracking, & Linker `-Bstatic`/`-framework`:
+                   (let* ((meta-store (open-cas-store (path-expand "cas-meta-linker" root)))
+                          (meta-dir   (path-expand "meta-linker-work" root))
+                          (meta-scm   (path-expand "meta_only.scm" meta-dir))
+                          (inc-scm    (path-expand "inc_mod.scm" meta-dir))
+                          (inc-hdr    (path-expand "forced.h" meta-dir))
+                          (lib-dir    (path-expand "extlibs" meta-dir))
+                          (fw-dir     (path-expand "frameworks" meta-dir))
+                          (fw-bin     (path-expand "MyAct.framework/MyAct" fw-dir)))
+                     (for-each create-directory* [meta-dir lib-dir (path-expand "MyAct.framework" fw-dir)])
+                     ;; 39a. Pure `.scm` with `(##meta-info ...)` MUST be marked `ffi? = #t`
+                     (write-file-string meta-scm
+                       "(##meta-info ld-options \"-L/tmp -lfoo\")\n(define (m x) (+ x 1))\n")
+                     (let-values (((dig ffi? _nh) (cas-scm-file-info meta-scm meta-store)))
+                       (check (string? dig) => #t)
+                       (check ffi? => #t))
+                     ;; 39b. CLI `-pkg-config` in `cas-compile-dynamic-o1-cached!` MUST fail closed
+                     ;;      (returns `'pkg-config-built`, never publishes into shared CAS).
+                     (let ((pc-scm (path-expand "pc_mod.scm" meta-dir))
+                           (pc-o1  (path-expand "pc_mod.o1" meta-dir))
+                           (calls  0))
+                       (write-file-string pc-scm "(define (p x) (+ x 1))\n")
+                       (let ((fake-run (lambda (_prog args)
+                                         (set! calls (fx1+ calls))
+                                         (let lp ((xs args))
+                                           (when (and (pair? xs) (pair? (cdr xs)))
+                                             (if (string=? (car xs) "-o")
+                                               (write-file-string (cadr xs) (string-append "pc-build-" (number->string calls)))
+                                               (lp (cdr xs))))))))
+                         (check (cas-compile-dynamic-o1-cached!
+                                 meta-store pc-scm pc-o1 "pc_mod" "pc_mod.o1" '() '("-pkg-config" "fake-pkg")
+                                 fallback-run: fake-run)
+                                => 'pkg-config-built)
+                         (check (cas-compile-dynamic-o1-cached!
+                                 meta-store pc-scm pc-o1 "pc_mod" "pc_mod.o1" '() '("-pkg-config" "fake-pkg")
+                                 fallback-run: fake-run)
+                                => 'pkg-config-built)
+                         (check calls => 2)
+                         (check (read-file-string pc-o1) => "pc-build-2")))
+                     ;; 39c. `-cc-options "-include <hdr>"` MUST invalidate dynamic `.o1` when `<hdr>` changes
+                     (write-file-string inc-hdr "#define FORCED_INCLUDE_TAG 111\n")
+                     (write-file-string inc-scm
+                       "(declare (standard-bindings) (extended-bindings))\n(define forced-include-val 1)\n")
+                     (let ((o1-a (path-expand "inc_mod_a.o1" meta-dir))
+                           (o1-b (path-expand "inc_mod_b.o1" meta-dir))
+                           (o1-c (path-expand "inc_mod_c.o1" meta-dir))
+                           (cc-o ["-cc-options" (string-append "-include " inc-hdr)]))
+                       (let ((r1 (cas-compile-dynamic-o1-cached!
+                                  meta-store inc-scm o1-a "inc_mod" "inc_mod.o1" '() cc-o))
+                             (r2 (cas-compile-dynamic-o1-cached!
+                                  meta-store inc-scm o1-b "inc_mod" "inc_mod.o1" '() cc-o)))
+                         (check (not (eq? r1 'whole-hit)) => #t)
+                         (check r2 => 'whole-hit))
+                       ;; Mutate forced-included header -> MUST miss cache and rebuild!
+                       (write-file-string inc-hdr "#define FORCED_INCLUDE_TAG 222\n")
+                       (let ((r3 (cas-compile-dynamic-o1-cached!
+                                  meta-store inc-scm o1-c "inc_mod" "inc_mod.o1" '() cc-o)))
+                         (check (not (eq? r3 'whole-hit)) => #t)))
+                     ;; 39d. Linker `-Wl,-Bstatic -lfoo -Wl,-Bdynamic` selects `.a` over `.dylib`/`.so`,
+                     ;;      and `-F <dir> -framework <Name>` digests local framework binaries.
+                     (let ((foo-dylib (path-expand "libfoo.dylib" lib-dir))
+                           (foo-a     (path-expand "libfoo.a" lib-dir))
+                           (bar-dylib (path-expand "libbar.dylib" lib-dir)))
+                       (write-file-string foo-dylib "dylib-foo-v1")
+                       (write-file-string foo-a     "archive-foo-v1")
+                       (write-file-string bar-dylib "dylib-bar-v1")
+                       (write-file-string fw-bin    "framework-bin-v1")
+                       (let* ((args ["-L" lib-dir "-Wl,-Bstatic" "-lfoo" "-Wl,-Bdynamic" "-lbar"
+                                     "-F" fw-dir "-framework" "MyAct"])
+                              (d1   (cas-resolve-external-lib-digests meta-store args))
+                              (paths (map car d1)))
+                         (check (and (member (path-normalize foo-a) paths) #t) => #t)
+                         (check (not (member (path-normalize foo-dylib) paths)) => #t)
+                         (check (and (member (path-normalize bar-dylib) paths) #t) => #t)
+                         (check (and (member (path-normalize fw-bin) paths) #t) => #t)
+                         ;; Mutating static archive or framework binary MUST change digest list!
+                         (write-file-string foo-a "archive-foo-v2")
+                         (let (d2 (cas-resolve-external-lib-digests meta-store args))
+                           (check (not (equal? d1 d2)) => #t)
+                           (write-file-string fw-bin "framework-bin-v2")
+                           (let (d3 (cas-resolve-external-lib-digests meta-store args))
+                             (check (not (equal? d2 d3)) => #t))))))
+
+                   ;; 40. Shared-Static `(c, o, bmir)` Publication Serialization under `o.lock`:
+                   (let* ((st-store (open-cas-store (path-expand "cas-static-lock" root)))
+                          (st-dir   (path-expand "static-lock-work" root))
+                          (st-scm   (path-expand "st_lock.scm" st-dir))
+                          (st-c     (path-expand "st_lock.c" st-dir))
+                          (st-o     (path-expand "st_lock.o" st-dir))
+                          (st-lock  (string-append st-o ".lock"))
+                          (st-bmir  (string-append st-o ".mir.bmir")))
+                     (create-directory* st-dir)
+                     (write-file-string st-scm "(declare (standard-bindings))\n(define (st-f x) (+ x 7))\n")
+                     (write-file-string st-bmir "stale-sidecar")
+                     ;; Miss builds & publishes under lock-path, cleaning stale sidecar
+                     (check (cas-compile-static-module-cached!
+                             st-store st-scm st-c st-o "st_lock" '() '()
+                             lock-path: st-lock)
+                            => #t)
+                     (check (file-exists? st-c) => #t)
+                     (check (file-exists? st-o) => #t)
+                     (check (file-exists? st-lock) => #t)
+                     (check (file-exists? st-bmir) => #f)
+                     ;; Hit serializes placement against an active peer holding `st-lock`:
+                     ;; verify placement waits for lock release before overwriting `st-o`.
+                     (let* ((done-box (box #f))
+                            (t #f))
+                       (cas-with-file-lock st-lock
+                         (lambda ()
+                           (set! t
+                             (thread-start!
+                              (make-thread
+                               (lambda ()
+                                 (let (ok (cas-compile-static-module-cached!
+                                           st-store st-scm st-c st-o "st_lock" '() '()
+                                           lock-path: st-lock))
+                                   (set-box! done-box ok))))))
+                           (thread-sleep! 0.05)
+                           ;; Still blocked while we hold `st-lock`!
+                           (check (unbox done-box) => #f)))
+                       (thread-join! t)
+                       (check (unbox done-box) => #t)))))))))

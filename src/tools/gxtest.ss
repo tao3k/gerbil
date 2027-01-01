@@ -160,21 +160,28 @@
         (force-output))))
   (def cas-on? (gxtest-cas-enabled? cgroup))
   (def child-env (and cas-on? (gxtest-child-env)))
+  (def uncached-runs 0)
+  (def (active-cas-ctx (cas-ctx :? GxtestCasContext))
+    (and cas-ctx
+         (if (fx> (with-lock output-lock (lambda () uncached-runs)) 0)
+           (cas-gxtest-fresh-memo-context cas-ctx)
+           cas-ctx)))
   (def (run-batch! (cas-ctx :? GxtestCasContext) (lease :? CasLease))
     (def wg (and (fx> cores 1) (pair? files) (make-wg (min cores (length files)))))
     (for (file files)
       (wg-add! wg
         (lambda ()
           (try
-           (let* ((pre-key (and cas-ctx
-                                (with-catch (lambda (_) #f)
-                                  (lambda ()
-                                    (cas-gxtest-pass-key cas-ctx file filter features verbosity global? 'isolated)))))
-                  (hit-bv  (and cas-ctx pre-key
-                                (cas-gxtest-lookup-pass cas-ctx pre-key lease))))
+           (let* ((file-ctx (active-cas-ctx cas-ctx))
+                  (pre-key  (and file-ctx
+                                 (with-catch (lambda (_) #f)
+                                   (lambda ()
+                                     (cas-gxtest-pass-key file-ctx file filter features verbosity global? 'isolated)))))
+                  (hit-bv   (and file-ctx pre-key
+                                 (cas-gxtest-lookup-pass file-ctx pre-key lease))))
              (if hit-bv
                (emit-bytes! hit-bv)
-               (let (cap-port (and cas-ctx pre-key (open-output-u8vector)))
+               (let (cap-port (and file-ctx pre-key (open-output-u8vector)))
                  (using (child (if child-env
                                  (start-process! program [options ... "--" file]
                                    gxexec: #t cgroup: cgroup
@@ -192,15 +199,20 @@
                           (result.signal (failed! file (string-append "signal " (number->string result.signal))))
                           ((not (eqv? result.code 0))
                            (failed! file (string-append "exit status " (number->string result.code))))
-                          ((and cas-ctx pre-key cap-port)
+                          ((and file-ctx pre-key cap-port)
                            (let (post-key
                                  (with-catch (lambda (_) #f)
                                    (lambda ()
-                                     (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context cas-ctx)
+                                     (cas-gxtest-pass-key (cas-gxtest-fresh-memo-context file-ctx)
                                                           file filter features verbosity global? 'isolated))))
-                             (cas-gxtest-publish-pass! cas-ctx pre-key post-key file
+                             (cas-gxtest-publish-pass! file-ctx pre-key post-key file
                                                        (get-output-u8vector cap-port) lease))))))
-                     (child.close))))))
+                     (begin
+                       ;; Uncached child may mutate shared fixtures, compiled modules,
+                       ;; external libraries, or extra inputs; refresh subsequent tasks.
+                       (with-lock output-lock
+                         (lambda () (set! uncached-runs (fx1+ uncached-runs))))
+                       (child.close)))))))
            (catch (e)
              (failed! file (exception->string e)))))))
     (wg-wait! wg))

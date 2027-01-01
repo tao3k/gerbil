@@ -157,7 +157,8 @@
                                         (o-dest     : :string)
                                         (ref        : :string)
                                         (gsc-c-opts : List)
-                                        (cc-opts    : List))
+                                        (cc-opts    : List)
+                                        (lock-path  :? :string := #f))
   => :boolean
   (:- (with-cas-fail-open 'cas-driver-compile-static-module! #t
         (lambda (_) #f)
@@ -168,7 +169,8 @@
                 (cas-compile-static-module-cached!
                  store scm-path c-dest o-dest ref gsc-c-opts cc-opts
                  track: (cas-current-track)
-                 lease: lease))))))
+                 lease: lease
+                 lock-path: lock-path))))))
       :boolean))
 
 (def (cas-driver-link-executable! (cc-bin     : :string)

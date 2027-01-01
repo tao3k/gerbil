@@ -220,7 +220,8 @@ static int ffi_cas_scan_markers(___SCMOBJ bv, int mode)
     static const char *const c_needles[] = {
       "(c-declare", "(##c-declare", "(C-declare", "(C-include",
       "(c-initialize", "(##c-initialize", "(C-initialize",
-      "(c-define", "(##c-define", "(c-lambda", "(##c-lambda"
+      "(c-define", "(##c-define", "(c-lambda", "(##c-lambda",
+      "(##meta-info", "(meta-info"
     };
     for (size_t i = 0; i < sizeof(c_needles) / sizeof(c_needles[0]); i++) {
       if (ffi_cas_memmem(buf, len, c_needles[i], strlen(c_needles[i])) != NULL) {

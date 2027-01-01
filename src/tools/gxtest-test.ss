@@ -911,4 +911,45 @@
               (set-load-path! saved-lp)
               (if saved-ex
                 (setenv "GERBIL_CAS_EXTRA_INPUTS" saved-ex)
-                (setenv "GERBIL_CAS_EXTRA_INPUTS"))))))))))
+                (setenv "GERBIL_CAS_EXTRA_INPUTS"))))))
+
+      (test-case "gxtest --isolate refreshes CAS memo context after uncached test mutates extra inputs"
+        (call-with-temporary-directory "gxtest-cas-isolate-refresh-"
+          (lambda (directory)
+            (def cas-dir   (path-expand "cas" directory))
+            (def stamp-f   (path-expand "shared-state.txt" directory))
+            (def marker-f  (path-expand "b-ran.txt" directory))
+            (write-fixture directory "gerbil.pkg" '(package: iso-refresh))
+            (call-with-output-file stamp-f (lambda (p) (display "v1" p)))
+            ;; a-test mutates `shared-state.txt` when run uncached
+            (write-fixture directory "a-test.ss"
+              `((import :std/test)
+                (export a-test)
+                (def a-test
+                  (test-suite "a"
+                    (test-case "mutate"
+                      (call-with-output-file ,stamp-f (lambda (p) (display "v2" p)))
+                      (check #t => #t))))))
+            ;; b-test records a marker and checks current `shared-state.txt`
+            (write-fixture directory "b-test.ss"
+              `((import :std/test :std/misc/ports)
+                (export b-test)
+                (def b-test
+                  (test-suite "b"
+                    (test-case "observe"
+                      (call-with-output-file ,marker-f (lambda (p) (display (read-file-string ,stamp-f) p)))
+                      (check #t => #t))))))
+            (let ((test-env [(string-append "GERBIL_CAS_DIR=" cas-dir)
+                             "GERBIL_CAS=on"
+                             (string-append "GERBIL_CAS_EXTRA_INPUTS=" stamp-f)]))
+              ;; Warm cache for b-test under stamp="v1"
+              (let-values (((status _out) (run-cli directory '("--isolate" "b-test.ss") env: test-env)))
+                (check status => 0)
+                (check (read-file-string marker-f) => "v1"))
+              (delete-file marker-f)
+              ;; Run `--isolate a-test.ss b-test.ss`: a-test misses & mutates stamp to "v2";
+              ;; b-test MUST refresh its CAS context and re-run seeing "v2" (never replay "v1"!).
+              (let-values (((status _out) (run-cli directory '("--isolate" "a-test.ss" "b-test.ss") env: test-env)))
+                (check status => 0)
+                (check (file-exists? marker-f) => #t)
+                (check (read-file-string marker-f) => "v2"))))))))))
