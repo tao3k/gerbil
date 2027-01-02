@@ -1,5 +1,6 @@
 ;; -*- Gerbil -*-
 (import :gerbil/compiler)
+(include "build-gsc-worker.ss")
 
 (def gerbil-modules-runtime
   '("gerbil/runtime/gambit.ss"
@@ -80,12 +81,15 @@
 (def gerbil-libdir
   (path-expand "lib" (getenv "GERBIL_BUILD_PREFIX")))
 
+(def build1-gsc-options
+  '("-e" "(include \"~~lib/_gambit#.scm\")"))
+
 (def (compile1 modf)
   (displayln "... compile " modf)
   (compile-module modf [output-dir: gerbil-libdir
                         debug: #f
                         optimize: (not (getenv "GERBIL_BUILD_NOOPT" #f))
-                        gsc-options: ["-e" "(include \"~~lib/_gambit#.scm\")"]]))
+                        gsc-options: build1-gsc-options]))
 
 ;; The compiler submits each native job after closing its generated Scheme file.
 ;; Serial expansion retains one core, then joins the native workers to drain the queue.
@@ -95,6 +99,9 @@
   (def backlog [])
   (def closed? #f)
   (def reraise #f)
+  (def use-workers? (build-gsc-workers-supported?))
+  (def worker-prog (and use-workers?
+                        (make-build-gsc-worker-program '((include "~~lib/_gambit#.scm")))))
 
   (def (submit! job)
     (match job
@@ -137,13 +144,47 @@
         (condition-variable-broadcast! ready))))
 
   (def (work)
-    (with-catch fail!
-      (lambda ()
-        (let loop ()
-          (let (job (next-job))
-            (when job
-              (execute-native-compile-job! job)
-              (loop)))))))
+    (let ((proc #f)
+          (prog #f)
+          (count 0))
+      (unwind-protect
+        (with-catch fail!
+          (lambda ()
+            (let loop ()
+              (let (job (next-job))
+                (when job
+                  (match job
+                    (['gsc 1 path directory program options]
+                     (if (and use-workers? (equal? options build1-gsc-options))
+                       (begin
+                         (unless (and proc (equal? prog program))
+                           (build-gsc-close-worker! proc)
+                           (let (cmd (preserve-dyld-command [program "-e" worker-prog]))
+                             (set! proc
+                               (open-process [path: (car cmd)
+                                              arguments: (cdr cmd)
+                                              stdin-redirection: #t
+                                              stdout-redirection: #t
+                                              stderr-redirection: #f]))
+                             (set! prog program)
+                             (set! count 0)))
+                         (set! count (fx1+ count))
+                         (write [count directory path '() ""] proc)
+                         (newline proc)
+                         (force-output proc)
+                         (match (read proc)
+                           (['ok (? (cut eqv? <> count)) (? boolean? keep?)]
+                            (when (or (not keep?) (>= count 128))
+                              (build-gsc-close-worker! proc)
+                              (set! proc #f)))
+                           (_
+                            (build-gsc-close-worker! proc)
+                            (set! proc #f)
+                            (error "native build worker failed" path))))
+                       (execute-native-compile-job! job)))
+                    (_ (execute-native-compile-job! job)))
+                  (loop))))))
+        (build-gsc-close-worker! proc))))
 
   (unless (and (fixnum? cores) (positive? cores))
     (error "GERBIL_BUILD_CORES must be a positive integer" cores))

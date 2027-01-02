@@ -172,6 +172,7 @@ case $(uname) in
         gambit_march="native"
         ;;
 esac
+gambit_march_explicit=f
 
 gerbil_shared=f
 gambit_tag="${default_gambit_tag}"
@@ -224,6 +225,7 @@ while [ $# -gt 0 ]; do
 
         --enable-march=*)
             gambit_march=$(echo "$1" | cut -d = -f 2-)
+            gambit_march_explicit=t
             shift
             ;;
 
@@ -351,6 +353,34 @@ case " ${CFLAGS:-} " in
         fi
         ;;
 esac
+
+# Some GCC 14.3/15.x builds emit unconditional -mavx10.1 deprecation warnings on
+# every -march=native compile, polluting stderr for callers such as gxc and
+# gxtest. When -march=native was not explicitly requested and introduces new
+# diagnostics, resolve the concrete host -march= or fall back to empty.
+if [ "${gambit_march_explicit}" = "f" ] && [ "${gambit_march}" = "native" ]; then
+    base_err=$( (set -f; ${probe_cc} -x c -fsyntax-only /dev/null) 2>&1 >/dev/null || true )
+    march_ok=t
+    march_err=$( (set -f; ${probe_cc} -march=native -x c -fsyntax-only /dev/null) 2>&1 >/dev/null ) || march_ok=f
+    if [ "${march_ok}" = "f" ] || [ "${march_err}" != "${base_err}" ]; then
+        detected_march=$( (set -f; ${probe_cc} -march=native -Q --help=target) 2>/dev/null \
+            | awk '/^[[:space:]]*-march=/{print $2; exit}' || true )
+        case "${detected_march}" in
+            ''|native|*[!A-Za-z0-9._+-]*) detected_march="" ;;
+        esac
+        if [ -n "${detected_march}" ]; then
+            det_ok=t
+            det_err=$( (set -f; ${probe_cc} -march="${detected_march}" -x c -fsyntax-only /dev/null) 2>&1 >/dev/null ) || det_ok=f
+            if [ "${det_ok}" = "t" ] && [ "${det_err}" = "${base_err}" ]; then
+                gambit_march="${detected_march}"
+            else
+                gambit_march=""
+            fi
+        else
+            gambit_march=""
+        fi
+    fi
+fi
 
 if [ -z "${CFLAGS}" ]; then
     CFLAGS="${cflags_opt}"

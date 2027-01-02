@@ -7,7 +7,209 @@ namespace: gx
 
 (export #t)
 (import "common" "stx" "core")
+(extern namespace: #f __current-load-path)
 (declare (not safe))
+
+;; Matches compiler-emitted type section paths: "<mod>~<phi>~types" or
+;; "<mod>~<phi>~types-<n>".
+(def (meta-type-section-path? path)
+  (and (string? path)
+       (let (len (string-length path))
+         (and (fx> len 7)
+              (let (end
+                    (let loop ((i (fx1- len)))
+                      (cond
+                       ((fx< i 0) len)
+                       ((let (c (string-ref path i))
+                          (and (char>=? c #\0) (char<=? c #\9)))
+                        (loop (fx1- i)))
+                       ((and (eq? (string-ref path i) #\-) (fx< i (fx1- len)))
+                        i)
+                       (else len))))
+                (and (fx>= end 8)
+                     (eq? (string-ref path (fx- end 6)) #\~)
+                     (eq? (string-ref path (fx- end 5)) #\t)
+                     (eq? (string-ref path (fx- end 4)) #\y)
+                     (eq? (string-ref path (fx- end 3)) #\p)
+                     (eq? (string-ref path (fx- end 2)) #\e)
+                     (eq? (string-ref path (fx- end 1)) #\s)
+                     (let loop ((i (fx- end 7)) (digits? #f))
+                       (cond
+                        ((fx< i 0) #f)
+                        ((let (c (string-ref path i))
+                           (and (char>=? c #\0) (char<=? c #\9)))
+                         (loop (fx1- i) #t))
+                        (else
+                         (and digits? (eq? (string-ref path i) #\~)))))))))))
+
+(def (core-meta-type-section-load stx)
+  (and (current-expander-interface?)
+       (core-syntax-case stx (%#begin-syntax %#call %#ref %#quote)
+         ((%#begin-syntax (%#call (%#ref load-id) (%#quote path)))
+          (and (identifier? load-id)
+               (eq? (stx-e load-id) 'load-module)
+               (stx-string? path)
+               (let (p (stx-e path))
+                 (and (meta-type-section-path? p) p))))
+         (else #f))))
+
+;; Matches compiler-emitted phase syntax section paths: "<mod>~<n>" where n >= 1.
+(def (meta-syntax-section-path? path)
+  (and (string? path)
+       (let (len (string-length path))
+         (and (fx> len 2)
+              (let loop ((i (fx1- len)) (digits? #f) (nonzero? #f))
+                (cond
+                 ((fx< i 0) #f)
+                 ((let (c (string-ref path i))
+                    (and (char>=? c #\0) (char<=? c #\9)))
+                  (loop (fx1- i) #t (or nonzero? (not (eq? (string-ref path i) #\0)))))
+                 (else
+                  (and digits? nonzero? (eq? (string-ref path i) #\~)))))))))
+
+(def (core-meta-syntax-section-load stx)
+  (and (current-expander-interface?)
+       (core-syntax-case stx (%#begin-syntax %#call %#ref %#quote)
+         ((%#begin-syntax (%#call (%#ref load-id) (%#quote path)))
+          (and (identifier? load-id)
+               (eq? (stx-e load-id) 'load-module)
+               (stx-string? path)
+               (let (p (stx-e path))
+                 (and (meta-syntax-section-path? p) p))))
+         (else #f))))
+
+(def (core-meta-define-syntax-ref stx)
+  (core-syntax-case stx (%#define-syntax)
+    ((%#define-syntax id eid)
+     (and (identifier? id)
+          (identifier? eid)
+          (not (syntax-wrap? eid))
+          (let (sym (stx-e eid))
+            (and (symbol? sym) (cons id sym)))))
+    (else #f)))
+
+(def (core-bind-deferred-syntax! id ds
+                                 (phi (current-expander-phi))
+                                 (ctx (current-expander-context)))
+  (let* ((key (core-identifier-key id))
+         (bind (make-syntax-binding (make-binding-id key #t phi ctx) key phi ds)))
+    (bind-identifier! id bind #f phi ctx)
+    bind))
+
+(def (core-seal-deferred-syntax! ds modpath entries ctx phi saved-path saved-load-path)
+  (let* ((n (let loop ((xs entries) (c 0))
+              (if (pair? xs) (loop (##cdr xs) (fx+ c 2)) c)))
+         (vec (make-vector n)))
+    (let fill ((xs (reverse! entries)) (i 0))
+      (when (pair? xs)
+        (let (p (##car xs))
+          (##vector-set! vec i (##car p))
+          (##vector-set! vec (fx1+ i) (##cdr p)))
+        (fill (##cdr xs) (fx+ i 2))))
+    (&deferred-syntax-thunk-set! ds
+      (lambda ()
+        (parameterize ((current-expander-context ctx)
+                       (current-expander-phi phi)
+                       (current-expander-marks [])
+                       (current-expander-path saved-path)
+                       (current-expander-interface? #f)
+                       (__current-load-path saved-load-path))
+          (parameterize ((current-expander-phi (fx1+ phi)))
+            (load-module modpath))
+          (let loop ((i 0))
+            (when (fx< i n)
+              (let* ((bind (##vector-ref vec i))
+                     (sym  (##vector-ref vec (fx1+ i)))
+                     (val  (##global-var-ref (##make-global-var sym))))
+                (let (e (if (##unbound? val)
+                          (let-values (((_ ev) (core-expand-expression+1 sym))) ev)
+                          val))
+                  (&syntax-binding-e-set! bind
+                    (if (or (expander? e) (expander-context? e)) e
+                        (make-user-expander e ctx phi)))))
+              (loop (fx+ i 2)))))))
+    (core-defer-module-syntax! ctx phi ds)))
+
+;; Extract the bare global symbol from an interface's (%#ref sym) type reference
+;; so deferred modules do not retain AST wrappers across GCs and resolve types
+;; directly once their ~types section is loaded.
+(def (interface-type-ref-symbol expr)
+  (and (not (syntax-wrap? expr))
+       (let (e (stx-e expr))
+         (and (pair? e)
+              (let (head (##car e))
+                (and (not (syntax-wrap? head))
+                     (eq? (stx-e head) '%#ref)))
+              (let (tail (##cdr e))
+                (and (not (syntax-wrap? tail))
+                     (let (te (stx-e tail))
+                       (and (pair? te)
+                            (null? (##cdr te))
+                            (let (id (##car te))
+                              (and (not (syntax-wrap? id))
+                                   (let (sym (stx-e id))
+                                     (and (symbol? sym) sym))))))))))))
+
+(def (core-compact-pending-types pending)
+  (let loop ((rest pending) (nrefs 0) (refs []) (others []))
+    (match rest
+      ([entry . tl]
+       (let ((bind (##car entry))
+             (props (##cdr entry)))
+         (let (sym (and (stx-eq? (##car props) type:)
+                        (interface-type-ref-symbol (##cadr props))))
+           (if sym
+             (loop tl (fx+ nrefs 2) (cons* bind sym refs) others)
+             (loop tl nrefs refs (cons entry others))))))
+      (else
+       (let (vec (and (fx> nrefs 0) (make-vector nrefs)))
+         (when vec
+           (let fill ((xs refs) (i 0))
+             (when (pair? xs)
+               (##vector-set! vec i (##car xs))
+               (fill (##cdr xs) (fx1+ i)))))
+         (values vec (reverse! others)))))))
+
+(def (core-bind-compact-type-refs! vec)
+  (let (len (##vector-length vec))
+    (let loop ((i 0))
+      (when (fx< i len)
+        (let* ((bind (##vector-ref vec i))
+               (sym  (##vector-ref vec (fx1+ i)))
+               (val  (##global-var-ref (##make-global-var sym))))
+          (if (##unbound? val)
+            (core-bind-runtime-properties! bind [type: ['%#ref sym]])
+            (runtime-binding-type-set! bind val)))
+        (loop (fx+ i 2))))))
+
+(def (core-finish-pending-types! deferred-modules pending-types)
+  (let ((ctx (current-expander-context))
+        (phi (current-expander-phi)))
+    (if (and (current-expander-interface?)
+             (module-context? ctx)
+             (or (pair? deferred-modules) (pair? pending-types)))
+      (let-values (((ref-vec other-pending) (core-compact-pending-types pending-types)))
+        (let ((mods (reverse! deferred-modules))
+              (saved-path (current-expander-path))
+              (saved-load-path (load-path)))
+          (core-defer-module-types! ctx phi
+            (lambda ()
+              (parameterize ((current-expander-context ctx)
+                             (current-expander-phi phi)
+                             (current-expander-marks [])
+                             (current-expander-path saved-path)
+                             (current-expander-interface? #f)
+                             (__current-load-path saved-load-path))
+                (unless (null? mods)
+                  (parameterize ((current-expander-phi (fx1+ phi)))
+                    (for-each load-module mods)))
+                (when ref-vec
+                  (core-bind-compact-type-refs! ref-vec))
+                (unless (null? other-pending)
+                  (core-bind-pending-types! other-pending)))))))
+      (begin
+        (for-each load-module (reverse! deferred-modules))
+        (core-bind-pending-types! pending-types)))))
 
 ;;; blocks
 ;; (%#begin <form> ...)
@@ -28,6 +230,7 @@ namespace: gx
 ;;   else syntax is evaled to quoted compile-time value
 (def (core-expand-begin-syntax% stx)
   (def pending-types [])
+  (def deferred-type-modules [])
   (def (expand-special hd K rest r)
     (let (K* (lambda (e) (K rest (cons e r))))
       (core-syntax-case hd (%#begin-syntax
@@ -35,7 +238,13 @@ namespace: gx
                             %#define-runtime
 			    %#bind-runtime-properties!)
         ((%#begin-syntax . _)
-         (K* (core-expand-begin-syntax% hd)))
+         (cond
+          ((core-meta-type-section-load hd)
+           => (lambda (path)
+                (set! deferred-type-modules (cons path deferred-type-modules))
+                (K rest r)))
+          (else
+           (K* (core-expand-begin-syntax% hd)))))
 	((%#define-values hd-bind expr . props)
 	 (and (core-bind-values? hd-bind)
 	      (stx-list? props)
@@ -62,7 +271,7 @@ namespace: gx
               (not (stx-null? props)))
          (let (head (core-expand-define-runtime% (core-cons '%#define-runtime [id eid])))
            (set! pending-types
-             (core-bind-head-properties! (resolve-identifier id) props pending-types #t))
+             (core-bind-head-properties! (core-resolve-binding-identifier id) props pending-types #t))
            (K* head)))
         ((%#define-runtime . _)
          (K* (core-expand-define-runtime% hd)))
@@ -104,7 +313,7 @@ namespace: gx
     (let (rbody (core-expand-block stx expand-special #f
                    (lambda (expr)
                      (if (null? pending-types) (core-expand-expression expr) expr))))
-      (core-bind-pending-types! pending-types)
+      (core-finish-pending-types! deferred-type-modules pending-types)
       (let-values (((expanded-body value) (eval-body rbody)))
         (core-quote-syntax
          (if (module-context? (current-expander-context))
@@ -317,7 +526,8 @@ namespace: gx
   (let loop ((rest props) (other []) (pending pending))
     (core-syntax-case rest ()
       ((key expr . tail)
-       (memq (stx-e key) '(type: constructor-result: inferred-type:))
+       (or (memq (stx-e key) '(type: constructor-result: inferred-type:))
+           (and interface? (eq? (stx-e key) template-type:)))
        (loop tail other (cons (cons bind [key expr]) pending)))
       ((key expr . tail)
        (loop tail (cons* expr key other) pending))
@@ -561,7 +771,7 @@ namespace: gx
        (core-syntax-case rator-expr (%#ref)
          ((%#ref id)
           (cond
-           ((resolve-identifier id)
+           ((core-resolve-binding-identifier id)
             => (lambda (bind)
                  (let again ((bind bind))
                    (cond
@@ -803,7 +1013,7 @@ namespace: gx
 
 (def (core-runtime-ref? stx)
   (and (identifier? stx)
-       (let (bind (resolve-identifier stx))
+       (let (bind (core-resolve-binding-identifier stx))
          (or (not bind)
              (runtime-binding? bind)))))
 
@@ -817,7 +1027,7 @@ namespace: gx
          ;; Preserve any binding the shared quote already carries at this phase.
          ;; Only the returned occurrence gets pinned.
          (phi (current-expander-phi))
-         (bind (resolve-identifier (or sealed ref) phi)))
+         (bind (core-resolve-binding-identifier (or sealed ref) phi)))
     (cond
      ((runtime-binding? bind)
       (&syntax-quote-binding-set! ref (if (fxzero? phi) bind (cons phi bind)))

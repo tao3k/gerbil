@@ -7,11 +7,17 @@
          (list-sort! (lambda (a b) (> (car a) (car b)))
                      entries))))
 
-(parallel-build
- (largest-files-first (call-with-input-file ".build.stage0" read-all-as-lines))
- (let ((options
-        (if (getenv "GERBIL_DEBUG" #f)
-          '("-debug-source" "-track-scheme" "-cc-options" "-g" "-e" "(include \"~~lib/_gambit#.scm\")")
-          '("-e" "(include \"~~lib/_gambit#.scm\")"))))
-   (compiler options))
- false)
+(let ((files (largest-files-first (call-with-input-file ".build.stage0" read-all-as-lines)))
+      (debug? (getenv "GERBIL_DEBUG" #f)))
+  (if (persistent-gsc-workers-supported?)
+    (parallel-gsc-build files
+                        (if debug? '(debug-source track-scheme) '())
+                        (if debug? "-g" ""))
+    (parallel-build
+     files
+     (let ((options
+            (if debug?
+              '("-debug-source" "-track-scheme" "-cc-options" "-g" "-e" "(include \"~~lib/_gambit#.scm\")")
+              '("-e" "(include \"~~lib/_gambit#.scm\")"))))
+       (compiler options))
+     false)))
