@@ -489,16 +489,24 @@
                                                   (list id ssi-dig ssxi-dig)
                                                   (list id ssi-dig ssxi-dig phi-digs))))
                                    ;; Level 1 (compile-time executed module via `for-syntax` /
-                                   ;; `phi: +k`): digest its runtime `.o1` (or `~0.scm`) and
-                                   ;; propagate level 1 across all of its transitive imports.
+                                   ;; `phi: +k`): digest its runtime artifact and propagate level 1
+                                   ;; across all transitive imports. Prefer alpha-canonical `~0.scm`
+                                   ;; for pure-Scheme modules so async parallel `~0.o1` completion
+                                   ;; timing and C-vs-native backend switches never perturb Stage-0
+                                   ;; keys or trigger false torn-commit aborts; use `~0.o1` for FFI
+                                   ;; modules (where external C headers affect runtime behavior) or
+                                   ;; pre-installed libraries whose `~0.scm` was stripped.
                                    (when (fx> lvl 0)
                                      (let* ((o1-p  (string-append base-no-ext "~0.o1"))
                                             (scm-p (string-append base-no-ext "~0.scm"))
                                             (rt-d  (cond
+                                                    ((file-exists? scm-p)
+                                                     (let-values (((_d ffi? _nh?) (cas-scm-file-info scm-p store)))
+                                                       (if (and ffi? (file-exists? o1-p))
+                                                         (cas-file-sha256-memo o1-p store)
+                                                         (cas-alpha-canonical-scm-digest scm-p store))))
                                                     ((file-exists? o1-p)
                                                      (cas-file-sha256-memo o1-p store))
-                                                    ((file-exists? scm-p)
-                                                     (cas-file-sha256-memo scm-p store))
                                                     (else #f))))
                                        (when rt-d
                                          (hash-put! rt-map id (list 'for-syntax-rt id rt-d)))))

@@ -1173,7 +1173,9 @@
           'whole-hit
           (let* ((gsc-only-opts  (strip-gsc-cc-ld-options compile-opts))
                  (gambit-dyn-pch?
-                  (and tc.two-stage-pch?
+                  (and (not direct-mir?)
+                       (not native-obj-dyn?)
+                       tc.two-stage-pch?
                        (not (cas-c2m-compiler? tc.cc tc.cc-family))
                        tc.gambuild-cc-matches?
                        (not (getenv "CORCXXFLAGS_GAMBUILD" #f))

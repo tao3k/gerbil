@@ -311,6 +311,12 @@ finalize_stage1 () {
 # Keep this local to the core. Native extensions may mix AVX and legacy SSE.
 core_compile () (
   local flags
+  # Keep Gerbil's own hot compiler core (stage0/stage1/bach) compiled via the
+  # optimizing C backend even when GAMBIT_NATIVE_OBJ=1 is set for fast stdlib,
+  # tools, and downstream native builds, unless explicitly opted in.
+  if [ "${GERBIL_CORE_NATIVE_OBJ:-0}" != "1" ]; then
+    export GAMBIT_NATIVE_OBJ=0
+  fi
   flags=$(gambuild_flag CORCXXFLAGS_GAMBUILD)
   case " $flags " in
     *" -mvzeroupper "*|*" -mno-vzeroupper "*) ;;

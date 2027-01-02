@@ -3072,4 +3072,70 @@
                          (if saved-no (setenv "GAMBIT_NATIVE_OBJ" saved-no) (setenv "GAMBIT_NATIVE_OBJ"))
                          (if saved-cc (setenv "CC" saved-cc) (setenv "CC"))
                          (if saved-gg (setenv "GERBIL_GCC" saved-gg) (setenv "GERBIL_GCC"))
-                         (cas-reset-toolchain-cache!)))))))))))
+                         (cas-reset-toolchain-cache!)))
+
+                     ;; 44. Stage-0 `for-syntax-rt` Non-Interference:
+                     ;;     Async arrival or backend change of pure-Scheme `~0.o1` MUST NOT perturb
+                     ;;     consumer Stage-0 keys or trigger torn-commit aborts, while FFI `~0.o1`
+                     ;;     mutations STILL invalidate the consumer key (fail-closed).
+                     (let* ((fs-store  (open-cas-store (path-expand "cas-fs-noninterf" root)))
+                            (fs-src    (path-expand "fs-ni-src" root))
+                            (fs-lib    (path-expand "fs-ni-lib" root))
+                            (fs-pkg    (path-expand "fsni" fs-lib))
+                            (h-ssi     (path-expand "helper.ssi" fs-pkg))
+                            (h-scm     (path-expand "helper~0.scm" fs-pkg))
+                            (h-o1      (path-expand "helper~0.o1" fs-pkg))
+                            (f-ssi     (path-expand "ffihelper.ssi" fs-pkg))
+                            (f-scm     (path-expand "ffihelper~0.scm" fs-pkg))
+                            (f-o1      (path-expand "ffihelper~0.o1" fs-pkg))
+                            (cons-ss   (path-expand "consumer.ss" fs-src))
+                            (fcons-ss  (path-expand "fficonsumer.ss" fs-src)))
+                       (create-directory* fs-src)
+                       (create-directory* fs-pkg)
+                       (write-file-string h-ssi "prelude: :gerbil/core\npackage: fsni\nnamespace: fsni/helper\n")
+                       (write-file-string h-scm "(define (fsni/helper#val) 42)\n")
+                       (write-file-string cons-ss
+                         "(import (for-syntax :fsni/helper))\n(export x)\n(def x 1)\n")
+                       ;; Pre-key BEFORE async `helper~0.o1` exists:
+                       (let-values (((hit1 k-before _j1)
+                                     (cas-stage0-lookup! fs-store "fsni" 'fsni/consumer cons-ss fs-src fs-lib
+                                                         '() '(fsni/helper) '() '())))
+                         (check hit1 => #f)
+                         (check (string? k-before) => #t)
+                         ;; Async native worker writes `helper~0.o1` mid-compile:
+                         (write-file-string h-o1 "simulated-clang-o1-bytes")
+                         (let-values (((hit2 k-after-o1 _j2)
+                                       (cas-stage0-lookup! fs-store "fsni" 'fsni/consumer cons-ss fs-src fs-lib
+                                                           '() '(fsni/helper) '() '())))
+                           (check hit2 => #f)
+                           (check k-after-o1 => k-before))
+                         ;; Switching backend (different `helper~0.o1` bytes, same `helper~0.scm`) keeps key invariant:
+                         (write-file-string h-o1 "simulated-native-o1-bytes-different-length")
+                         (let-values (((hit3 k-after-native _j3)
+                                       (cas-stage0-lookup! fs-store "fsni" 'fsni/consumer cons-ss fs-src fs-lib
+                                                           '() '(fsni/helper) '() '())))
+                           (check hit3 => #f)
+                           (check k-after-native => k-before))
+                         ;; Mutating pure-Scheme `helper~0.scm` MUST invalidate key!
+                         (write-file-string h-scm "(define (fsni/helper#val) 99)\n")
+                         (let-values (((hit4 k-after-edit _j4)
+                                       (cas-stage0-lookup! fs-store "fsni" 'fsni/consumer cons-ss fs-src fs-lib
+                                                           '() '(fsni/helper) '() '())))
+                           (check hit4 => #f)
+                           (check (not (string=? k-after-edit k-before)) => #t)))
+                       ;; FFI `for-syntax` helper: mutating `ffihelper~0.o1` MUST invalidate key!
+                       (write-file-string f-ssi "prelude: :gerbil/core\npackage: fsni\nnamespace: fsni/ffihelper\n")
+                       (write-file-string f-scm "(c-declare \"#include <stdint.h>\")\n(define (fsni/ffihelper#v) 1)\n")
+                       (write-file-string f-o1 "ffi-o1-build-A")
+                       (write-file-string fcons-ss
+                         "(import (for-syntax :fsni/ffihelper))\n(export y)\n(def y 2)\n")
+                       (let-values (((_hA k-ffi-A _jA)
+                                     (cas-stage0-lookup! fs-store "fsni" 'fsni/fficonsumer fcons-ss fs-src fs-lib
+                                                         '() '(fsni/ffihelper) '() '())))
+                         (write-file-string f-o1 "ffi-o1-build-B-header-changed")
+                         (let-values (((_hB k-ffi-B _jB)
+                                       (cas-stage0-lookup! fs-store "fsni" 'fsni/fficonsumer fcons-ss fs-src fs-lib
+                                                           '() '(fsni/ffihelper) '() '())))
+                           (check (string? k-ffi-A) => #t)
+                           (check (string? k-ffi-B) => #t)
+                           (check (not (string=? k-ffi-A k-ffi-B)) => #t))))))))))))
