@@ -31,7 +31,6 @@
         (only-in :std/io/tempfile call-with-temporary-directory)
         :std/list/list-builder
         :std/misc/process
-        :std/net/request
         :std/string/misc
         :std/text/rx
         :std/text/template
@@ -139,6 +138,7 @@
       (flag 'build-release "-R" "--release" help: "build released (static) executables")
       (flag 'build-optimized "-O" "--optimized" help: "build full program optimized executables")
       (flag 'build-debug "--debug" help: "build with debug symbols")
+      (flag 'build-fast "--fast" help: "use the fast dev/Direct-MIR compilation track")
       (rest-arguments 'pkg help: "package to build; all for all packages, omit to build in current directory")))
   (def clean-cmd
     (command 'clean help: "clean compilation artefacts from one or more packages"
@@ -290,7 +290,7 @@
   (version => (lambda (_) (displayln "gxpkg " (gerbil-version-string))))
   (new => (action (pkg-new .?package .?name .?link)))
   (build => (action (build-pkgs .pkg .?build-dependencies .?build-dependents .?build-release
-                                .?build-optimized .?build-debug .?global-env)))
+                                .?build-optimized .?build-debug .?build-fast .?global-env)))
   (clean => (action (clean-pkgs .pkg .?global-env)))
   (deps (list => (action (manage-deps [] #f #f #f #f #f)))
         (add => (action (manage-deps .deps #t .?install #f #f #f strict?: .?strict)))
@@ -397,7 +397,7 @@
      (setup-local-pkg-env! #t))
    (for-each (cut pkg-unlink <> force?) pkgs)))
 
-(def (build-pkgs pkgs dependencies? dependents? release? optimized? debug? global?)
+(def (build-pkgs pkgs dependencies? dependents? release? optimized? debug? fast? global?)
   (with-pkg-build-env
    (unless global?
      (setup-local-pkg-env! #t)
@@ -408,6 +408,9 @@
      (setenv "GERBIL_BUILD_OPTIMIZED" "t"))
    (when debug?
      (setenv "GERBIL_BUILD_DEBUG" "t"))
+   (when (and fast? (not release?) (not optimized?))
+     (setenv "GERBIL_BUILD_FAST" "1")
+     (setenv "GERBIL_CAS_TRACK" "fast"))
    (cond
     ((pair? pkgs) (pkg-build-selected pkgs dependencies? dependents?))
     ((project-members) => (cut build-workspace <> dependencies?))
@@ -876,6 +879,11 @@
                       options))
            (options (if (getenv "GERBIL_BUILD_DEBUG" #f)
                       (cons "--debug" options)
+                      options))
+           (options (if (and (getenv "GERBIL_BUILD_FAST" #f)
+                             (not (getenv "GERBIL_BUILD_RELEASE" #f))
+                             (not (getenv "GERBIL_BUILD_OPTIMIZED" #f)))
+                      (cons "--fast" options)
                       options)))
       options))
 
@@ -1319,7 +1327,12 @@
       (lambda () (append result (search (pkg-directory-list url))))))))
 
 (def (pkg-directory-list dir)
-  (let* ((url (pkg-directory-url dir))
+  (load-module "std/net/request")
+  (let* ((http-get            (##global-var-ref (##make-global-var 'std/net/request#http-get)))
+         (request-status      (##global-var-ref (##make-global-var 'std/net/request#request-status)))
+         (request-text        (##global-var-ref (##make-global-var 'std/net/request#request-text)))
+         (request-status-text (##global-var-ref (##make-global-var 'std/net/request#request-status-text)))
+         (url (pkg-directory-url dir))
          (req (http-get url)))
     (if (fx= (request-status req) 200)
       (let (entries (call-with-input-string (request-text req) read))

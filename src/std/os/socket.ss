@@ -120,13 +120,13 @@
                 raise: raise-socket-connect-error
                 EINPROGRESS EWOULDBLOCK EAGAIN)))
 
-;; TODO safer input/output range interface
 (def (socket-device-send (sock        : SocketDevice)
                          (input       : :u8vector)
                          (input-start : :fixnum)
                          (input-end   : :fixnum)
                          (flags       : :fixnum))
   => :fixnum
+  (check-device-buffer-range! socket-device-send input input-start input-end)
   (do-check-device-output socket-device-send sock
     (do-syscall (__send sock.fd input input-start (fx- input-end input-start) flags)
                 EAGAIN EWOULDBLOCK)))
@@ -137,6 +137,7 @@
                          (output-end   : :fixnum)
                          (flags        : :fixnum))
   => :fixnum
+  (check-device-buffer-range! socket-device-recv output output-start output-end)
   (do-check-device-input socket-device-recv sock
     (do-syscall (__recv sock.fd output output-start (fx- output-end output-start) flags)
                 EAGAIN EWOULDBLOCK)))
@@ -148,6 +149,7 @@
                            (flags       : :fixnum)
                            (peer        : sockaddr))
   => :fixnum
+  (check-device-buffer-range! socket-device-sendto input input-start input-end)
   (do-check-device-output socket-device-sendto sock
     (do-syscall (__sendto sock.fd input input-start (fx- input-end input-start) flags peer)
                 EAGAIN EWOULDBLOCK)))
@@ -159,6 +161,7 @@
                              (flags        : :fixnum)
                              (peer         : sockaddr))
   => :fixnum
+  (check-device-buffer-range! socket-device-recvfrom output output-start output-end)
   (do-check-device-input socket-device-recvfrom sock
     (do-syscall (__recvfrom sock.fd output output-start (fx- output-end output-start) flags peer)
                 EAGAIN EWOULDBLOCK)))
@@ -210,13 +213,29 @@
 #else
 #define GERBIL_SOCKADDR_LEN(sa, obj) ((socklen_t)___U8VECTORSIZE(obj))
 #endif
+
+#ifdef MSG_NOSIGNAL
+#define GERBIL_SEND_NOSIGNAL MSG_NOSIGNAL
+#else
+#define GERBIL_SEND_NOSIGNAL 0
+#endif
+
+static int gerbil_disable_sigpipe(int fd) {
+#ifdef SO_NOSIGPIPE
+  if (fd >= 0) {
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+  }
+#endif
+  return fd;
+}
 END-C
 )
 
 (def-C-syscall (__socket (domain :- :fixnum)
                          (type   :- :fixnum)
                          (proto  :- :fixnum))
-  "socket(___arg1, ___arg2, ___arg3)")
+  "gerbil_disable_sigpipe(socket(___arg1, ___arg2, ___arg3))")
 
 (def-C-syscall (__shutdown (fd  :- :fixnum)
                            (how :- :fixnum))
@@ -236,7 +255,7 @@ END-C
 
 (def-C-syscall (__accept (fd :- :fixnum)
                          (sa :- sockaddr))
-  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG2); accept(___arg1, ___arg2, &len);})")
+  "({socklen_t len = (socklen_t)___U8VECTORSIZE(___ARG2); gerbil_disable_sigpipe(accept(___arg1, ___arg2, &len));})")
 
 (cond-expand
   (linux
@@ -250,7 +269,7 @@ END-C
                        (start   :- :fixnum)
                        (count   :- :fixnum)
                        (flags   :- :fixnum))
-  "send(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5)")
+  "send(___arg1, (void*)(___arg2 + ___arg3), ___arg4, (___arg5) | GERBIL_SEND_NOSIGNAL)")
 
 (def-C-syscall (__recv (fd      :- :fixnum)
                        (ouput   :- :u8vector)
@@ -265,7 +284,7 @@ END-C
                          (count   :- :fixnum)
                          (flags   :- :fixnum)
                          (dest    :- sockaddr))
-  "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, ___arg5, ___arg6, GERBIL_SOCKADDR_LEN(___arg6, ___ARG6))")
+  "sendto(___arg1, (void*)(___arg2 + ___arg3), ___arg4, (___arg5) | GERBIL_SEND_NOSIGNAL, ___arg6, GERBIL_SOCKADDR_LEN(___arg6, ___ARG6))")
 
 (cond-expand
  (darwin

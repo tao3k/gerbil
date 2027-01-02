@@ -147,6 +147,25 @@ package: gerbil
     stx
     (guard-interpreter-calls stx guards: guards result: result)))
 
+;; Leaf core forms carry no calls or @return annotations, so checking them is
+;; a no-op; avoid allocating a symbol table and checker hash tables on every
+;; compile-time property or datum evaluation.
+(def (interpreter-leaf-form? stx)
+  (and (not (syntax-wrap? stx))
+       (let (e (stx-e stx))
+         (and (pair? e)
+              (let (cdr-stx (cdr e))
+                (and (not (syntax-wrap? cdr-stx))
+                     (let ((hd (stx-e (car e)))
+                           (tl (stx-e cdr-stx)))
+                       (and (pair? tl)
+                            (null? (stx-e (cdr tl)))
+                            (or (eq? hd '%#ref)
+                                (eq? hd '%#quote)
+                                (eq? hd '%#quote-syntax))))))))))
+
 (def (interpreter-compile stx)
-  (parameterize ((current-compile-symbol-table (make-symbol-table)))
-    (bootstrap-compile (check-interpreted-source stx))))
+  (if (interpreter-leaf-form? stx)
+    (bootstrap-compile stx)
+    (parameterize ((current-compile-symbol-table (make-symbol-table)))
+      (bootstrap-compile (check-interpreted-source stx)))))

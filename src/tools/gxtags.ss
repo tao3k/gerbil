@@ -48,6 +48,7 @@
 (def (make-tags (inputs : List) (tagfile : :string)
                 (append? : :boolean := #f) (format : :symbol := 'emacs))
   => :void
+  (gerbil-load-expander!)
   ;; Validate before opening the destination so a bad format cannot truncate it.
   (unless (memq format '(emacs vim))
     (error "unknown TAGS index format" format))

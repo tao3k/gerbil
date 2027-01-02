@@ -2,6 +2,7 @@
 ;;; © vyzo
 ;;; file io test
 (import :std/error
+        :std/iter
         :std/os/device
         :std/os/fcntl
         :std/os/file
@@ -233,4 +234,40 @@
               (check (try-file-lock tmp LOCK_SH) => #f)
               (error "expected test error")))
            true)
-          (check (try-file-lock tmp LOCK_EX) => 0))))))
+          (check (try-file-lock tmp LOCK_EX) => 0))))
+
+    (test-case "slice bounds and concurrent close safety on FileIO"
+      (call-with-temporary-file-name "bounds"
+        (lambda (tmp)
+          (call-with-output-file tmp
+            (lambda (port) (display text port)))
+          (let* ((rd (open-file-reader tmp))
+                 (buf (make-u8vector 8 0)))
+            (unwind-protect
+              (begin
+                (check-exception (Reader-read rd buf -1 4 0) Error?)
+                (check-exception (Reader-read rd buf 5 3 0) Error?)
+                (check-exception (Reader-read rd buf 0 9 0) Error?))
+              (Reader-close rd)))
+          (for (round (in-range 32))
+            (let* ((rd (open-file-reader tmp))
+                   (buf (make-u8vector 32 0))
+                   (t1 (spawn
+                        (lambda ()
+                          (with-catch
+                           (lambda (e)
+                             (unless (io-closed-error? e)
+                               (raise e))
+                             'closed)
+                           (lambda ()
+                             (let loop ((i 0))
+                               (when (fx< i 20)
+                                 (Reader-read rd buf 0 32 0)
+                                 (loop (fx1+ i))))
+                             'ok)))))
+                   (t2 (spawn
+                        (lambda ()
+                          (Reader-close rd)
+                          'closed))))
+              (check (memq (thread-join! t1) '(ok closed)) ? pair?)
+              (check (thread-join! t2) => 'closed))))))))

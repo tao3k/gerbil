@@ -105,6 +105,9 @@ feedback_mid() {
 
 die() {
   local exitcode=$?
+  if [ "$exitcode" -eq 0 ]; then
+    exitcode=1
+  fi
   feedback_err "build failed"
   exit $exitcode
 }
@@ -196,14 +199,15 @@ build_gambit() {
   feedback_mid "Building core gambit"
   (cd gambit && rm -rf boot gsc-boot) || die
   gambit_seed_restore || die
-  # Bootstrap Gambit natively with the configured host ABI (including
-  # preserve_none and zero-clone -c-entries when enabled).
-  # gsi and gsc can finish together. Run their Git index updates serially
-  # after compilation, including when bootstrapping from a submodule.
-  # The C the build leaves, also when it fails, is recorded as its own.
-  if ! (cd gambit && m="make -j ${GERBIL_BUILD_CORES:-1} RC=:" &&
-    $m bootstrap &&
-    $m bootclean &&
+  # Bootstrap Gambit directly from its checked-in portable C seeds against
+  # current `include/gambit.h` (via `dummy-gsc-boot`), avoiding an ancient
+  # release-tag `boot/` build whose headers can lag `gsc/*.scm` struct layouts.
+  # Pass 1 (`bootstrap`) compiles the committed C seeds into `gsc-boot`;
+  # Pass 2 (`bootclean && core`) recompiles all HEAD `.scm` sources with the
+  # configured host ABI (including preserve_none and zero-clone -c-entries).
+  if ! (cd gambit && export GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" &&
+    m="make -j ${GERBIL_BUILD_CORES:-1} RC=:" &&
+    $m dummy-gsc-boot &&
     $m bootstrap &&
     $m bootclean &&
     $m core &&
@@ -307,6 +311,12 @@ finalize_stage1 () {
 # Keep this local to the core. Native extensions may mix AVX and legacy SSE.
 core_compile () (
   local flags
+  # Keep Gerbil's own hot compiler core (stage0/stage1/bach) compiled via the
+  # optimizing C backend even when GAMBIT_NATIVE_OBJ=1 is set for fast stdlib,
+  # tools, and downstream native builds, unless explicitly opted in.
+  if [ "${GERBIL_CORE_NATIVE_OBJ:-0}" != "1" ]; then
+    export GAMBIT_NATIVE_OBJ=0
+  fi
   flags=$(gambuild_flag CORCXXFLAGS_GAMBUILD)
   case " $flags " in
     *" -mvzeroupper "*|*" -mno-vzeroupper "*) ;;
@@ -333,7 +343,7 @@ build_stage0 () {
   find "${target_lib}" -name \*.scm > .build.stage0
 
   feedback_mid "compiling bootstrap gerbil"
-  core_compile gsi ./build/build0.scm || die
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" core_compile gsi ./build/build0.scm || die
 
   ## cleaning up
   rm -f .build.stage0
@@ -364,16 +374,16 @@ build_stage1 () {
 
   feedback_mid "compiling gerbil core"
   # The bootstrap runtime and its expander must use the same procedure entries.
-  GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" GERBIL_BUILTIN_SSXI="${target_lib_gerbil}/builtin.ssxi" \
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" GERBIL_BUILTIN_SSXI="${target_lib_gerbil}/builtin.ssxi" \
     "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-builtin-ssxi.ss || die
   # With env, because an assignment before a shell function stays set after the
   # call in the sh of macOS, and the rest would build with the bootstrap compiler.
   # Forward DYLD_* as explicit arguments so macOS SIP does not strip them across env.
-  core_compile env GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" \
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" core_compile env GERBIL_LOADPATH="${GERBIL_STAGE0}/lib" \
     DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH}" \
     "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build1.ss || die
 
-  build_stage1_bach
+  GERBIL_BACH_REUSE_STATIC=1 build_stage1_bach
 }
 
 build_stage1_bach () {
@@ -386,7 +396,7 @@ build_stage1_bach () {
 
   feedback_mid "compiling gerbil bach"
   # Compile main against the runtime and compiler that will be linked into it.
-  core_compile env GERBIL_STAGE0="${GERBIL_BUILD_PREFIX}" \
+  GAMBOPT="${GAMBOPT:+${GAMBOPT},}p1" core_compile env GERBIL_STAGE0="${GERBIL_BUILD_PREFIX}" \
     DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH}" \
     "${GERBIL_STAGE0}/bin/boot-gxi" ./build/build-bach.ss || die
 
@@ -417,9 +427,13 @@ debug_stage1_bach() {
 }
 
 ## commands
-build_stdlib () {
+build_stdlib_modules () {
   feedback_low "Building stdlib"
   (cd std && gxi ./build.ss) || die
+}
+
+build_stdlib () {
+  build_stdlib_modules
   build_doc_index
 }
 
@@ -465,6 +479,9 @@ build_tools () {
   $(c_compiler) -std=c11 -O2 -Wall -Wextra tools/gxexec.c -o "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" || die
   mv -f "${GERBIL_BUILD_PREFIX}/bin/gxexec.tmp" "${GERBIL_BUILD_PREFIX}/bin/gxexec" || die
   link_tools
+  if [ "${GERBIL_BUILD_AOT_TOOLS:-no}" = yes ]; then
+    (cd tools && gxi ./build-aot.ss) || die
+  fi
 }
 
 # The code of Gerbil for gxc -target js, if Gambit has the target.
@@ -528,10 +545,18 @@ build_gerbil() {
   build_boot_gxi   || die
   build_stage0     || die
   build_stage1     || die
-  build_stdlib     || die
   if [ "${windows}" != t ]; then
-    build_libgerbil || die
-    build_lang      || die
+    build_stdlib_modules || die
+    build_doc_index &
+    local pid_doc=$!
+    build_libgerbil
+    local rc_lib=$?
+    local rc_doc=0
+    wait "${pid_doc}" || rc_doc=1
+    [ "${rc_lib}" -eq 0 ] && [ "${rc_doc}" -eq 0 ] || die
+    build_lang || die
+  else
+    build_stdlib || die
   fi
   build_tools      || die
   build_js         || die

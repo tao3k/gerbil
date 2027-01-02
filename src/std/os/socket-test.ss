@@ -88,4 +88,33 @@
                   (check (DatagramSocket-recv server buffer 1 2) => 1)
                   (check buffer => '#u8(0 42 0))))
               (Socket-close client)))
-          (Socket-close server))))))
+          (Socket-close server))))
+    (test-case "sending to a peer-closed TCP socket raises IOError without SIGPIPE"
+      (let* ((listener (tcp-listen (InetAddress localhost4 0)))
+             (address (ServerSocket-address listener)))
+        (unwind-protect
+          (let* ((server (spawn (lambda () (ServerSocket-accept listener))))
+                 (client (tcp-connect address (IOTimeout 2)))
+                 (peer (thread-join! server)))
+            (unwind-protect
+              (begin
+                (Socket-close peer)
+                (Socket-set-output-timeout! client (IOTimeout 2))
+                (let ((payload (make-u8vector 4096 65)))
+                  (let loop ((i 0))
+                    (let ((res (with-catch values
+                                 (lambda ()
+                                   (StreamSocket-send client payload)
+                                   #f))))
+                      (cond
+                       ((OSError? res)
+                        (check (or (= (OSError-errno res) EPIPE)
+                                   (= (OSError-errno res) ECONNRESET))
+                               => #t))
+                       ((< i 64)
+                        (thread-sleep! 0.005)
+                        (loop (+ i 1)))
+                       (else
+                        (check res ? OSError?)))))))
+              (Socket-close client)))
+          (ServerSocket-close listener))))))

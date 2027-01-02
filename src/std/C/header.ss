@@ -4,11 +4,12 @@
 ;;;
 ;;; This runs the preprocessor of the C compiler and :std/C/parser, and has nothing to do with Gambit. The
 ;;; Bindings can be for another way to call C too.
-(import :std/error
+(import (only-in :gerbil/expander import-module)
+        :std/error
         (only-in :std/list/list append-map filter-map)
         (only-in :std/misc/process run-process)
         (only-in :std/text/parser/base location-port)
-        ./parser)
+        ./parser/ast)
 (export preprocess preprocess-with text-files local-files read-bindings only-bindings missing-names cc-command library-stamps shell-quote
         (struct-out Bindings Function Variable Constant Unbound Struct Field
                     NumberType StringType PointerTo VoidResult Address Unsupported))
@@ -47,9 +48,13 @@
 ;;; the preprocessor
 
 ;; The compiler that Gambit was made with, as gsc compiles the module with that one. It can have arguments, as in "gcc -m32"
+(def +cc-command+ #f)
 (def (cc-command)
-  (let (words (filter (lambda (s) (not (string-empty? s))) (string-split (or (configured-cc) "cc") #\space)))
-    (if (null? words) ["cc"] words)))
+  (or +cc-command+
+      (let* ((words (filter (lambda (s) (not (string-empty? s))) (string-split (or (configured-cc) "cc") #\space)))
+             (cmd (if (null? words) ["cc"] words)))
+        (set! +cc-command+ cmd)
+        cmd)))
 
 ;; gambuild-C is a script with a line C_COMPILER="gcc"
 (def (configured-cc)
@@ -675,10 +680,24 @@
          (else #f))))
      (else #f))))
 
+;; Lazy-load the full C23 grammar parser only on a cache miss in read-bindings,
+;; so cached def-C-header / (import (c ...)) expansions avoid loading :std/C/parser/grammar.
+(def +c-parser+ #f)
+(def (c-parser)
+  (or +c-parser+
+      (begin
+        (import-module ':std/C/parser #f #t)
+        (let (pair (cons (##eval 'std/C/parser#parse-c)
+                         (##eval 'std/C/parser#parse-c-expression)))
+          (set! +c-parser+ pair)
+          pair))))
+(def (parse-c text) ((car (c-parser)) text))
+(def (parse-c-expression text typedefs: (typedefs [])) ((cdr (c-parser)) text typedefs: typedefs))
+
 ;;; all of it
 
 ;; The Bindings of what's from `preprocess-with`: the text, the headers and `roots`, the files whose names to have. `before` are the headers that the code that uses the constants includes first.
-(def (read-bindings text headers flags roots (before []))
+(def (read-bindings text headers flags roots (before []) (only #f))
   => Bindings
   (let* ((lines (string-split text #\newline))
          (includes (text-includes lines))
@@ -710,7 +729,8 @@
       (remove-other-types! typedefs headers flags)
       (: (collect declarations own-node? own macros macro-names (map car includes)
                   (cut expand-macros <> headers flags)
-                  (cut accepted <> <> (append before headers) flags)) Bindings))))
+                  (cut accepted <> <> (append before headers) flags)
+                  only) Bindings))))
 
 ;; Those that the C compiler doesn't agree with are types that aren't supported
 (def (remove-other-types! typedefs headers flags)
@@ -735,7 +755,7 @@
     (if (eq? (IntegerType-sign type) 'unsigned) "unsigned __int128" "__int128"))
    (else (type-name type))))
 
-(def (collect declarations own-node? own macros macro-names files expand accept)
+(def (collect declarations own-node? own macros macro-names files expand accept (only #f))
   (let ((known (make-hash-table-eq))      ; name -> binding, for what is in any of the files
         (enumerators (make-hash-table-eq))
         (names []) (enumerator-names []))
@@ -827,30 +847,42 @@
               (else
                (loop rest constants aliases unbound [name . others])))))
           (else
-           (let* ((others (reverse others))
-                  (others (if (null? others) [] (map expanded others (expand others))))
-                  (constants (append (map (cut Constant <> 'integer) (unique (reverse enumerator-names)))
-                                     (reverse constants)
+           (let* ((aliases (reverse aliases))
+                  (wanted (and only
+                               (let ((targets (filter-map (lambda (name) (cond ((assq name aliases) => cdr) (else #f))) only)))
+                                 (list->hash-table-eq (map (cut cons <> #t) (append targets only))))))
+                  (want? (lambda (name) (or (not wanted) (hash-key? wanted name))))
+                  (all-others (reverse others))
+                  (all-names (reverse names))
+                  (all-constants-pre (append (map (cut Constant <> 'integer) (unique (reverse enumerator-names)))
+                                             (reverse constants)))
+                  (all-structs (header-structs declarations own-node?))
+                  (empty-header? (and (null? all-names) (null? all-constants-pre) (null? aliases)
+                                      (null? unbound) (null? all-others) (null? all-structs)))
+                  (others-in (if wanted (filter want? all-others) all-others))
+                  (others (if (null? others-in) [] (map expanded others-in (expand others-in))))
+                  (constants (append (if wanted (filter (lambda (c) (want? (Constant-name c))) all-constants-pre) all-constants-pre)
                                      (filter Constant? others)))
                   ;; one name that the C compiler doesn't take would be an error in the whole module
-                  (names (reverse names))
+                  (names (if wanted (filter want? all-names) all-names))
                   (bound (filter (lambda (name) (not (Unbound? (hash-ref known name)))) names))
                   (good (append (accept bound name-check) (map Constant-name (accept constants constant-check))))
                   (good? (let (table (list->hash-table-eq (map (cut cons <> #t) good))) (cut hash-key? table <>)))
                   (bindings (map (cut hash-ref known <>) (filter good? bound)))
-                  (structs (accepted-structs (header-structs declarations own-node?) accept))
+                  (structs-in (if wanted (filter (lambda (s) (want? (Struct-name s))) all-structs) all-structs))
+                  (structs (accepted-structs structs-in accept))
                   (rejected (filter (lambda (name) (not (good? name))) (append bound (map Constant-name constants))))
                   (unbound (append (filter Unbound? (map (cut hash-ref known <>) names))
-                                   (reverse unbound)
+                                   (if wanted (filter (lambda (u) (want? (Unbound-name u))) (reverse unbound)) (reverse unbound))
                                    (filter Unbound? others)
                                    (map (cut Unbound <> "the C compiler doesn't take it as a value") rejected))))
-             (when (and (null? names) (null? constants) (null? aliases) (null? unbound) (null? structs))
+             (when empty-header?
                (error "C: the header has no names of its own. With include: you can have those of a header that it includes"))
              (Bindings files
                        (filter Function? bindings)
                        (filter Variable? bindings)
                        (filter (lambda (c) (good? (Constant-name c))) constants)
-                       (reverse aliases)
+                       (if wanted (filter (lambda (a) (want? (car a))) aliases) aliases)
                        structs
                        unbound))))))))
 
@@ -943,7 +975,14 @@
                [file (file-info-size info) (time->seconds (file-info-last-modification-time info))]))))
     ;; the libraries of macOS aren't files, and only change with the system
     (let (stamps (filter-map stamp link))
-      (if (file-exists? "/usr/bin/sw_vers") [(run-process ["/usr/bin/sw_vers"]) . stamps] stamps))))
+      (if (file-exists? "/usr/bin/sw_vers") [(sw-vers-stamp) . stamps] stamps))))
+
+(def +sw-vers-stamp+ #f)
+(def (sw-vers-stamp)
+  (or +sw-vers-stamp+
+      (let (s (run-process ["/usr/bin/sw_vers"]))
+        (set! +sw-vers-stamp+ s)
+        s)))
 
 ;;; the linker
 ;;;

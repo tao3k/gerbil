@@ -7,7 +7,8 @@
   (,(compilation-target? C)
 (import :std/ffi)
 (C-ffi-macrology)
-(C-include "<stdlib.h>"
+(C-include "<limits.h>"
+           "<stdlib.h>"
            "<stdio.h>"
            "<string.h>"
            "<sqlite3.h>")
@@ -24,12 +25,24 @@ END-C
    read its message with sqlite3_errmsg; the caller closes it. */
 static int ffi_sqlite3_open (sqlite3** db, const char *path, int flags)
 {
+ if (!db || !path) {
+  return SQLITE_MISUSE;
+ }
+ *db = NULL;
  return sqlite3_open_v2 (path, db, flags, NULL);
 }
 
 static int ffi_sqlite3_prepare (sqlite3_stmt** stmt, sqlite3* db, const char *sql, int prepFlags)
 {
- int r = sqlite3_prepare_v3 (db, sql, strlen (sql), prepFlags, stmt, NULL);
+ if (!stmt || !db || !sql) {
+  return SQLITE_MISUSE;
+ }
+ *stmt = NULL;
+ size_t len = strlen (sql);
+ if (len > (size_t)INT_MAX) {
+  return SQLITE_TOOBIG;
+ }
+ int r = sqlite3_prepare_v3 (db, sql, (int)len, (unsigned int)prepFlags, stmt, NULL);
  if (r != SQLITE_OK) {
   sqlite3_finalize (*stmt);
   *stmt = NULL;
@@ -39,20 +52,35 @@ static int ffi_sqlite3_prepare (sqlite3_stmt** stmt, sqlite3* db, const char *sq
 
 static int ffi_sqlite3_bind_blob (sqlite3_stmt* stmt, int col, ___SCMOBJ data)
 {
+ ___SCMOBJ ___temp;
+ if (!stmt || !___U8VECTORP (data)) {
+  return SQLITE_MISUSE;
+ }
  return sqlite3_bind_blob64 (stmt, col, U8_DATA (data), (sqlite3_uint64)U8_LEN (data), SQLITE_TRANSIENT);
 }
 
 static int ffi_sqlite3_bind_text (sqlite3_stmt* stmt, int col, const char *str)
 {
- return sqlite3_bind_text (stmt, col, str, strlen (str), SQLITE_TRANSIENT);
+ if (!stmt || !str) {
+  return SQLITE_MISUSE;
+ }
+ size_t len = strlen (str);
+ if (len > (size_t)INT_MAX) {
+  return SQLITE_TOOBIG;
+ }
+ return sqlite3_bind_text (stmt, col, str, (int)len, SQLITE_TRANSIENT);
 }
 
 static void ffi_sqlite3_column_blob (sqlite3_stmt* stmt, int col, ___SCMOBJ bytes)
 {
+ ___SCMOBJ ___temp;
+ if (!stmt || !___U8VECTORP (bytes)) {
+  return;
+ }
  /* sqlite3_column_bytes after sqlite3_column_blob, so that it counts the blob's bytes */
  const void *blob = sqlite3_column_blob (stmt, col);
  int size = sqlite3_column_bytes (stmt, col);
- size_t len = U8_LEN (bytes);
+ size_t len = (size_t)U8_LEN (bytes);
  if (blob != NULL && size > 0)
   memcpy (U8_DATA (bytes), blob, (size_t)size < len ? (size_t)size : len);
 }

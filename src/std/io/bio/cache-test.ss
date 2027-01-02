@@ -4,6 +4,7 @@
 (import :std/cache
         :std/error
         :std/iter
+        :std/sync/atomic
         :std/sync/spinlock
         :std/test
         ./cache)
@@ -29,19 +30,20 @@
     (test-case "cold 13-byte request stays in the 16-byte bucket on return"
       ;; Flushing an ObjectCache leaves its bucket installed.
       (using (cache __buffer-cache :- BufferCache)
-        (let (previous (do-with-spin-lock cache.lock
-                         (begin0 (vector-ref cache.caches 4)
-                           (vector-set! cache.caches 4 #f))))
+        (let* ((slot (:- (vector-ref cache.caches 4) AtomicBox))
+               (previous (do-with-spin-lock cache.lock
+                           (begin0 (atomic-box-ref slot 'acquire)
+                             (atomic-box-set! slot #f 'release)))))
           (unwind-protect
             (let (buf (buffer-cache.get 13))
               (check (u8vector-length buf) => 16)
-              (check (vector-ref cache.caches 4) => #f)
+              (check (atomic-box-ref slot 'acquire) => #f)
               (buffer-cache.put! buf)
               (let (next (buffer-cache.get 13))
                 (check-eq? next buf)
                 (check (u8vector-length next) => 16)))
             (do-with-spin-lock cache.lock
-              (vector-set! cache.caches 4 previous))))))
+              (atomic-box-set! slot previous 'release))))))
 
     (test-case "ceiling capacity at the fixnum boundary"
       (def (capacity size)
@@ -106,4 +108,57 @@
                     (check (fx>= (u8vector-length buf) size) => #t)
                     (cons buf buffers))))
             (for (buf (reverse! buffers))
-              (buffer-cache.put! buf))))))))
+              (buffer-cache.put! buf)))))
+
+    (test-case "concurrent lock-free buffer-cache and ObjectCache churn across threads"
+      (with-empty-buffer-cache
+        (let (threads
+              (for/collect (t (in-range 8))
+                (spawn
+                 (lambda ()
+                   (for (i (in-range 200))
+                     (let* ((sz (fx+ 1 (fxmodulo (fx* (fx+ i 1) (fx+ t 7)) 4096)))
+                            (buf (buffer-cache.get sz)))
+                       (unless (fx>= (u8vector-length buf) sz)
+                         (error "undersized buffer" sz (u8vector-length buf)))
+                       (u8vector-set! buf 0 (fxand i #xff))
+                       (buffer-cache.put! buf)))
+                   'ok))))
+          (for (th threads)
+            (check (thread-join! th) => 'ok))
+          (CacheOps-flush! (make-CacheOps __buffer-cache))
+          (check (CacheOps-size (make-CacheOps __buffer-cache)) => 0))))
+
+    (test-case "concurrent cold-bucket release/acquire publication across threads"
+      ;; Repeatedly reset buckets to #f and hammer concurrent get/put! across
+      ;; 8 threads to verify DRF-0 release/acquire publication of fresh ObjectCaches.
+      (using (cache __buffer-cache :- BufferCache)
+        (let* ((buckets '(5 6 7 8 9))
+               (saved (do-with-spin-lock cache.lock
+                        (map (lambda (b)
+                               (cons b (atomic-box-ref (:- (vector-ref cache.caches b) AtomicBox) 'acquire)))
+                             buckets))))
+          (unwind-protect
+            (for (round (in-range 16))
+              (do-with-spin-lock cache.lock
+                (for (b buckets)
+                  (atomic-box-set! (:- (vector-ref cache.caches b) AtomicBox) #f 'release)))
+              (let (threads
+                    (for/collect (t (in-range 8))
+                      (spawn
+                       (lambda ()
+                         (for (i (in-range 64))
+                           (let* ((b  (list-ref buckets (fxmodulo (fx+ t i) (length buckets))))
+                                  (sz (fxshift 1 b))
+                                  (buf (buffer-cache.get sz)))
+                             (unless (fx>= (u8vector-length buf) sz)
+                               (error "undersized cold buffer" sz (u8vector-length buf)))
+                             (u8vector-set! buf 0 (fxand i #xff))
+                             (buffer-cache.put! buf)))
+                         'ok))))
+                (for (th threads)
+                  (check (thread-join! th) => 'ok))))
+            (do-with-spin-lock cache.lock
+              (for (entry saved)
+                (atomic-box-set! (:- (vector-ref cache.caches (car entry)) AtomicBox)
+                                 (cdr entry) 'release))))))))))

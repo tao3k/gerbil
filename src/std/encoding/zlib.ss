@@ -219,6 +219,9 @@
                 (end    : :fixnum)
                 (need   : :fixnum))
   => :fixnum
+  (unless (and (fx<= 0 start) (fx<= start end) (fx<= end (u8vector-length output)))
+    (raise-bad-argument zlib-read "0 <= start <= end <= u8vector-length"
+                        start end (u8vector-length output)))
   (check-closed! zlib-read self)
   (: (let/cc return
        (let loop ((start start :- :fixnum)
@@ -283,6 +286,9 @@
                  (start : :fixnum)
                  (end   : :fixnum))
   => :fixnum
+  (unless (and (fx<= 0 start) (fx<= start end) (fx<= end (u8vector-length input)))
+    (raise-bad-argument zlib-write "0 <= start <= end <= u8vector-length"
+                        start end (u8vector-length input)))
   (check-closed! zlib-write self)
   (if (fx= start end)
     0
@@ -418,20 +424,53 @@ static z_stream *ffi_zlib_make_z_stream ()
 
 static int ffi_zlib_inflate (z_stream *zs, ___SCMOBJ dest, int dstart, int dcount, ___SCMOBJ src, int start, int count, int flush)
 {
+ ___SCMOBJ ___temp;
+ if (!zs || !___U8VECTORP (dest) || !___U8VECTORP (src)) {
+  return Z_STREAM_ERROR;
+ }
+ size_t dlen = (size_t)U8_LEN (dest);
+ size_t slen = (size_t)U8_LEN (src);
+ if (dstart < 0 || dcount < 0 || (size_t)dstart > dlen || (size_t)dcount > dlen - (size_t)dstart ||
+     start < 0 || count < 0 || (size_t)start > slen || (size_t)count > slen - (size_t)start) {
+  return Z_STREAM_ERROR;
+ }
  zs->next_out = U8_DATA (dest) + dstart;
- zs->avail_out = dcount;
+ zs->avail_out = (uInt)dcount;
  zs->next_in = U8_DATA (src) + start;
- zs->avail_in = count;
+ zs->avail_in = (uInt)count;
  return inflate (zs, flush);
 }
 
 static int ffi_zlib_deflate (z_stream* zs, ___SCMOBJ dest, int dstart, int dcount, ___SCMOBJ src, int start, int count, int flush)
 {
+ ___SCMOBJ ___temp;
+ if (!zs || !___U8VECTORP (dest) || !___U8VECTORP (src)) {
+  return Z_STREAM_ERROR;
+ }
+ size_t dlen = (size_t)U8_LEN (dest);
+ size_t slen = (size_t)U8_LEN (src);
+ if (dstart < 0 || dcount < 0 || (size_t)dstart > dlen || (size_t)dcount > dlen - (size_t)dstart ||
+     start < 0 || count < 0 || (size_t)start > slen || (size_t)count > slen - (size_t)start) {
+  return Z_STREAM_ERROR;
+ }
  zs->next_out = U8_DATA (dest) + dstart;
- zs->avail_out = dcount;
+ zs->avail_out = (uInt)dcount;
  zs->next_in = U8_DATA (src) + start;
- zs->avail_in = count;
+ zs->avail_in = (uInt)count;
  return deflate (zs, flush);
+}
+
+static unsigned int ffi_zlib_crc32 (unsigned int crc, ___SCMOBJ bytes, int start, int end)
+{
+ ___SCMOBJ ___temp;
+ if (!___U8VECTORP (bytes)) {
+  return crc;
+ }
+ size_t len = (size_t)U8_LEN (bytes);
+ if (start < 0 || end < start || (size_t)end > len) {
+  return crc;
+ }
+ return (unsigned int)crc32 ((uLong)crc, U8_DATA (bytes) + start, (uInt)(end - start));
 }
 END-C
 )
@@ -484,7 +523,7 @@ END-C
 (def-C-lambda deflate (z_stream* scheme-object int int scheme-object int int int) int
   "ffi_zlib_deflate")
 (def-C-lambda __crc32 (unsigned-int32 scheme-object int int) unsigned-int32
-  "___return (crc32 (___arg1, U8_DATA (___arg2) + ___arg3, ___arg4 - ___arg3));")
+  "ffi_zlib_crc32")
 (def-C-lambda deflateEnd (z_stream*) int
   "deflateEnd")
 (def-C-lambda deflateBound (z_stream* unsigned-long) unsigned-long

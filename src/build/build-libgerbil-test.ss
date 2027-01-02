@@ -1,6 +1,7 @@
 ;;; -*- Gerbil -*-
 ;;; © Gerbil contributors
 (import :gerbil/expander
+        :std/io/tempfile
         :std/source
         :std/test)
 (export build-libgerbil-test)
@@ -92,4 +93,89 @@
                    => (map (lambda (i) (string-append "fixture/" (number->string i))) (iota 160))))
           (let (ctx (fixture-module (number->string n)))
             (unless (null? modules) (module-context-import-set! ctx [(car modules) (car modules)]))
-            (loop (1+ n) (cons ctx modules))))))))
+            (loop (1+ n) (cons ctx modules))))))
+    (test-case "stale-static-c? reuses current C files and rebuilds missing or older ones"
+      (let* ((stale?
+              (let (forms
+                    (call-with-input-file (path-expand "build-libgerbil.ss" (this-source-directory))
+                      (lambda (port)
+                        (let loop ((acc []))
+                          (let (form (read port))
+                            (cond
+                             ((eof-object? form) (reverse acc))
+                             ((and (pair? form) (eq? (car form) 'def)
+                                   (pair? (cadr form))
+                                   (memq (caadr form) '(file-replace-extension module-c-file stale-static-c?)))
+                              (loop (cons form acc)))
+                             (else (loop acc))))))))
+                (:- (parameterize ((current-expander-context (make-top-context)))
+                      (eval '(import :gerbil/base))
+                      (eval `(let () ,@forms stale-static-c?)))
+                    :procedure)))
+             (dir (make-temporary-file-name "build-libgerbil-test")))
+        (create-directory* dir)
+        (unwind-protect
+          (let ((scm (path-expand "mod.scm" dir))
+                (c   (path-expand "mod.c" dir)))
+            (call-with-output-file scm (cut display "(define x 1)\n" <>))
+            (check (stale? scm) => #t)
+            (call-with-output-file c (cut display "/* generated */\n" <>))
+            (check (stale? scm) => #f)
+            (thread-sleep! 1.1)
+            (call-with-output-file scm (cut display "(define x 2)\n" <>))
+            (check (stale? scm) => #t))
+          (when (file-exists? dir)
+            (delete-file-or-directory dir #t)))))
+    (test-case "persistent gsc worker script compiles multiple Scheme files identically to gsc -c"
+      (let* ((helpers
+              (call-with-input-file (path-expand "build-gsc-worker.ss" (this-source-directory))
+                (lambda (port)
+                  (let loop ((acc []))
+                    (let (form (read port))
+                      (cond
+                       ((eof-object? form) (reverse acc))
+                       ((and (pair? form) (eq? (car form) 'def)
+                             (pair? (cadr form))
+                             (eq? (caadr form) 'make-build-gsc-worker-program))
+                        (loop (cons form acc)))
+                       (else (loop acc))))))))
+             (make-prog
+              (:- (parameterize ((current-expander-context (make-top-context)))
+                    (eval '(import :gerbil/base))
+                    (eval `(let () ,@helpers make-build-gsc-worker-program)))
+                  :procedure))
+             (gsc (or (getenv "GERBIL_GSC" #f)
+                      (path-expand "bin/gsc" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home)))))
+             (gsharp (path-expand "lib/_gambit#.scm" (getenv "GERBIL_BUILD_PREFIX" (gerbil-home))))
+             (dir (make-temporary-file-name "build-libgerbil-worker-test")))
+        (create-directory* dir)
+        (unwind-protect
+          (let* ((a (path-expand "a.scm" dir))
+                 (b (path-expand "b.scm" dir))
+                 (script (make-prog `((include ,gsharp))))
+                 (proc (open-process [path: gsc
+                                      arguments: (if (gerbil-runtime-smp?)
+                                                   ["-:p1" "-e" script]
+                                                   ["-e" script])
+                                      stdin-redirection: #t
+                                      stdout-redirection: #t
+                                      stderr-redirection: #f])))
+            (call-with-output-file a (cut display "(define (fa x) (+ x 1))\n" <>))
+            (call-with-output-file b (cut display "(define (fb x) (* x 2))\n" <>))
+            (for-each
+              (lambda (idx p)
+                (write [idx #f p '(obj keep-temp) ""] proc)
+                (newline proc)
+                (force-output proc)
+                (let (reply (read proc))
+                  (check (and (pair? reply) (eq? (car reply) 'ok) (eqv? (cadr reply) idx)) => #t)))
+              '(1 2) [a b])
+            (close-output-port proc)
+            (check (process-status proc) => 0)
+            (close-port proc)
+            (check (file-exists? (path-expand "a.c" dir)) => #t)
+            (check (file-exists? (path-expand "a.o" dir)) => #t)
+            (check (file-exists? (path-expand "b.c" dir)) => #t)
+            (check (file-exists? (path-expand "b.o" dir)) => #t))
+          (when (file-exists? dir)
+            (delete-file-or-directory dir #t)))))))

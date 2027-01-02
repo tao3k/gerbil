@@ -361,7 +361,7 @@ namespace: gxc
 
 ;; Flatten nested sequences. Only the final literal or reference contributes a
 ;; value, but calls in earlier positions must still run.
-(def (generate-runtime-begin% self stx)
+(def (generate-runtime-begin-simplify body)
   (def (simplify body)
     (let lp ((rest body) (r []))
       (match rest
@@ -381,14 +381,170 @@ namespace: gxc
             (lp rest (cons hd r)))))
         (else
          (reverse r)))))
+  (let (body (simplify body))
+    (if (fx= (length body) 1)
+      (car body)
+      ['begin body ...])))
 
+;; Returns #t when an annotation wraps a body without changing Gambit's
+;; compilation environment (so pushing a continuation across it is sound).
+(def (transparent-hoist-annotation? stx ann)
+  (or (identifier? ann)
+      (and (stx-pair? ann)
+           (identifier? (stx-car ann))
+           (let (sym (stx-e (stx-car ann)))
+             (and (not (memq sym gambit-annotations))
+                  (not (eq? sym '@inline))
+                  (not (and (current-compile-keyword-entries)
+                            (keyword-entry-parts stx))))))))
+
+;; Returns #t when stx is guaranteed to diverge via (@abort) on every path.
+(def (ast-aborts? stx)
+  (ast-case stx (%#begin %#begin-annotation %#if %#let-values %#letrec-values %#letrec*-values @abort @inline)
+    ((%#begin-annotation (@abort) _) #t)
+    ((%#begin-annotation (@inline) _) #f)
+    ((%#begin-annotation _ body)
+     (ast-aborts? #'body))
+    ((%#begin . body)
+     (stx-ormap ast-aborts? #'body))
+    ((%#if test K E)
+     (or (ast-aborts? #'test)
+         (and (ast-aborts? #'K) (ast-aborts? #'E))))
+    ((%#let-values hd body)
+     (or (stx-ormap (lambda (b) (ast-case b () ((_ expr) (ast-aborts? #'expr)))) #'hd)
+         (ast-aborts? #'body)))
+    ((%#letrec-values _ body)
+     (ast-aborts? #'body))
+    ((%#letrec*-values _ body)
+     (ast-aborts? #'body))
+    (else #f)))
+
+;; Returns #t when hoisting an (@abort) branch out of stx moves a diverging
+;; path out of an enclosing let/begin continuation without duplicating code.
+(def (ast-has-hoistable-abort? stx)
+  (ast-case stx (%#begin %#begin-annotation %#if %#let-values @abort @inline)
+    ((%#begin-annotation (@abort) _) #t)
+    ((%#begin-annotation (@inline) _) #f)
+    ((%#begin-annotation ann body)
+     (and (transparent-hoist-annotation? stx #'ann)
+          (ast-has-hoistable-abort? #'body)))
+    ((%#if test K E)
+     (or (ast-aborts? #'test)
+         (ast-aborts? #'K)
+         (ast-aborts? #'E)))
+    ((%#let-values (((_) rhs)) body)
+     (or (ast-has-hoistable-abort? #'rhs)
+         (ast-has-hoistable-abort? #'body)))
+    ((%#begin . body)
+     (let lp ((rest (syntax->list #'body)))
+       (match rest
+         ([hd] (ast-has-hoistable-abort? hd))
+         ([hd . tail]
+          (or (ast-aborts? hd)
+              (ast-has-hoistable-abort? hd)
+              (lp tail)))
+         (else #f))))
+    (else #f)))
+
+(def (simplify-runtime-let code)
+  (match code
+    (['let [] expr]
+     expr)
+    (['let [[id expr]] ['let [] . body]]
+     ['let [[id expr]] . body])
+    (['let [[id1 expr1]] ['let [[id2 expr2]] . body]]
+     ['let* [[id1 expr1] [id2 expr2]] . body])
+    (['let [[id1 expr1]] ['let* bind . body]]
+     ['let* [[id1 expr1] . bind] . body])
+    (else code)))
+
+;; Compile a sequence feeding its final expression into continuation K,
+;; hoisting diverging (@abort) branches out of the sequence continuation.
+(def (compile-begin-with-continuation self forms K)
+  (match forms
+    ([last]
+     (compile-with-continuation self last K))
+    ([hd . rest]
+     (cond
+      ((ast-aborts? hd)
+       (compile-e self hd))
+      ((ast-has-hoistable-abort? hd)
+       (compile-with-continuation self hd
+         (lambda (hd-code)
+           (generate-runtime-begin-simplify
+            [hd-code (compile-begin-with-continuation self rest K)]))))
+      (else
+       (let ((hd-code (compile-e self hd))
+             (tail-code (compile-begin-with-continuation self rest K)))
+         (generate-runtime-begin-simplify [hd-code tail-code])))))
+    (else
+     (K '(begin)))))
+
+;; Compile expr and feed its non-aborting result into continuation K at most
+;; once. Any (@abort) branch is hoisted out of K so diverging paths (such as
+;; contract violations) never flow dead values into subsequent unchecked code.
+(def (compile-with-continuation self expr K)
+  (ast-case expr (%#begin-annotation %#begin %#if %#let-values @abort @inline)
+    ((%#begin-annotation (@abort) _)
+     (compile-e self expr))
+    ((%#begin-annotation (@inline) _)
+     (K (compile-e self expr)))
+    ((%#begin-annotation ann body)
+     (transparent-hoist-annotation? expr #'ann)
+     (compile-with-continuation self #'body K))
+    ((%#if test K-br E-br)
+     (cond
+      ((ast-aborts? #'test)
+       (compile-e self #'test))
+      ((and (ast-aborts? #'K-br) (ast-aborts? #'E-br))
+       (compile-e self expr))
+      ((ast-aborts? #'E-br)
+       ['if (parameterize ((current-compile-boolean-context #t))
+              (compile-e self #'test))
+         (compile-with-continuation self #'K-br K)
+         (compile-e self #'E-br)])
+      ((ast-aborts? #'K-br)
+       ['if (parameterize ((current-compile-boolean-context #t))
+              (compile-e self #'test))
+         (compile-e self #'K-br)
+         (compile-with-continuation self #'E-br K)])
+      (else
+       (K (compile-e self expr)))))
+    ((%#let-values (((id) rhs)) inner-body)
+     (if (or (ast-has-hoistable-abort? #'rhs)
+             (ast-has-hoistable-abort? #'inner-body))
+       (compile-with-continuation self #'rhs
+         (lambda (rhs-code)
+           (note-keyword-entry! #'id #'rhs)
+           (let* ((eid (generate-runtime-binding-id* #'id))
+                  (body-code (compile-with-continuation self #'inner-body K))
+                  (body-forms (match body-code
+                                (['begin . exprs] exprs)
+                                (else [body-code]))))
+             (simplify-runtime-let ['let [[eid rhs-code]] body-forms ...]))))
+       (K (compile-e self expr))))
+    ((%#begin . forms)
+     (if (ast-has-hoistable-abort? expr)
+       (compile-begin-with-continuation self (syntax->list #'forms) K)
+       (K (compile-e self expr))))
+    (else
+     (K (compile-e self expr)))))
+
+(def (generate-runtime-begin% self stx)
   (ast-case stx ()
     ((_ . body)
-     (let* ((body (map (cut compile-e self <>) #'body))
-            (body (simplify body)))
-       (if (fx= (length body) 1)
-         (car body)
-         ['begin body ...])))))
+     (let (forms (syntax->list #'body))
+       (if (and (pair? forms)
+                (let lp ((rest forms))
+                  (match rest
+                    ([_] #f)
+                    ([hd . tail]
+                     (or (ast-aborts? hd)
+                         (ast-has-hoistable-abort? hd)
+                         (lp tail)))
+                    (else #f))))
+         (compile-begin-with-continuation self forms values)
+         (generate-runtime-begin-simplify (map (cut compile-e self <>) forms)))))))
 
 ;; Foreign forms are already backend code. Strip syntax context and splice the
 ;; forms directly into the sequence.
@@ -813,8 +969,29 @@ namespace: gxc
 (def (generate-runtime-let-values% self stx (compiled-body? #f))
   (def (generate-simple hd body)
     (coalesce-boolean
-     (simplify-let
-      (generate-runtime-simple-let self 'let hd body compiled-body?))))
+     (simplify-runtime-let
+      (if (ormap (lambda (b)
+                   (with ([[_] expr] b)
+                     (ast-has-hoistable-abort? expr)))
+                 hd)
+        (generate-simple-hoisted hd body)
+        (generate-runtime-simple-let self 'let hd body compiled-body?)))))
+
+  (def (generate-simple-hoisted hd body)
+    (let lp ((rest hd))
+      (match rest
+        ([[[id] expr] . tail]
+         (compile-with-continuation self expr
+           (lambda (expr-code)
+             (note-keyword-entry! id expr)
+             (let* ((eid (generate-runtime-binding-id* id))
+                    (rest-code (lp tail))
+                    (body-forms (match rest-code
+                                  (['begin . exprs] exprs)
+                                  (else [rest-code]))))
+               (simplify-runtime-let ['let [[eid expr-code]] body-forms ...])))))
+        ([]
+         (if compiled-body? body (compile-e self body))))))
 
   (def (coalesce-boolean code)
     (if (current-compile-boolean-context)
@@ -827,18 +1004,6 @@ namespace: gxc
             ['or expr1 expr2])))
         (else code))
       code))
-
-  (def (simplify-let code)
-    (match code
-      (['let [] expr]
-       expr)
-      (['let [[id expr]] ['let [] . body]]
-       ['let [[id expr]] . body])
-      (['let [[id1 expr1]] ['let [[id2 expr2]] . body]]
-       ['let* [[id1 expr1] [id2 expr2]] . body])
-      (['let [[id1 expr1]] ['let* bind . body]]
-       ['let* [[id1 expr1] . bind] . body])
-      (else code)))
 
   (def (generate-values hd body)
     (let lp ((rest hd) (bind []) (check []) (post []))
