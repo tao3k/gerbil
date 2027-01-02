@@ -3,7 +3,7 @@ prelude: "../core"
 package: gerbil/compiler
 namespace: gxc
 
-(import (only-in "../runtime/hash" HashTable hash-get hash-key? hash-put! hash-ref hash-remove! hash-update!)
+(import (only-in "../runtime/hash" HashTable hash-for-each hash-get hash-key? hash-put! hash-ref hash-remove! hash-update!)
         "../expander" "base" "method" "inference" "optimize-base"
         "optimize-flow" "optimize-top" "optimize-xform")
 (export collect-source-bindings infer-predicate-summaries! binding-proof-declarations
@@ -41,7 +41,10 @@ namespace: gxc
 (def (effect-call-operands stx)
   (ast-case stx (%#ref)
     ;; Testing the procedure does not execute its body.
-    ((_ (%#ref op) (%#ref _)) (eq? (proof-operator #'op) 'procedure?) [])
+    ((_ (%#ref op) (%#ref _))
+     (and (eq? (identifier-symbol #'op) 'procedure?)
+          (eq? (proof-operator #'op) 'procedure?))
+     [])
     ((_ (%#ref op) descriptor object)
      (let (target (case (identifier-symbol #'op)
                      ((cast) (interface-cast-target stx #'descriptor))
@@ -83,6 +86,57 @@ namespace: gxc
      (or (memq (proof-effect-name self.policy) (annotation-effects #'ann))
          (compile-e self #'body)))))
 
+;; Single-pass search for all invalidation policies active anywhere in stx,
+;; avoiding walking the full module AST once per policy.
+(defcompile-method #f (::active-effects ::find-code)
+  ((remaining : List)
+   (found     : List))
+  (%#call             active-effects-call%)
+  (%#ref              active-effects-ref%)
+  (%#begin-annotation active-effects-annotation%))
+
+(def (active-effects-keep! (self :- ::active-effects) pred?)
+  (let loop ((rest self.remaining) (keep []) (found self.found))
+    (match rest
+      ([p . more]
+       (if (pred? p)
+         (loop more keep (cons p found))
+         (loop more (cons p keep) found)))
+      (else
+       (set! self.remaining keep)
+       (set! self.found found)
+       (null? keep)))))
+
+(def (active-effects-call% (self :- ::active-effects) stx)
+  (ormap (cut compile-e self <>) (effect-call-operands stx)))
+
+(def (active-effects-ref% (self :- ::active-effects) stx)
+  (ast-case stx ()
+    ((_ id)
+     (let (name (identifier-symbol #'id))
+       (active-effects-keep! self (cut procedure-has-effect? <> name))))))
+
+(def (active-effects-annotation% (self :- ::active-effects) stx)
+  (ast-case stx (@effect pure)
+    ((_ (@effect pure) _) #f)
+    ((_ ann body)
+     (let (effects (annotation-effects #'ann))
+       (or (and (pair? effects)
+                (active-effects-keep! self (lambda (p) (memq (proof-effect-name p) effects))))
+           (compile-e self #'body))))))
+
+(def (find-active-proof-effects stx policies)
+  (if (null? policies)
+    []
+    (begin
+      (force ::active-effects-bind-methods!)
+      (let (pass (::active-effects remaining: policies found: []))
+        (parameterize ((current-compile-method pass))
+          (compile-e pass stx))
+        (let (found (::active-effects-found pass))
+          (if (null? found)
+            []
+            (filter (cut memq <> found) policies)))))))
 ;; Raw SSXI stores an inferred effect once per binding, even for O0 providers.
 (def (binding-effect-declarations (rules : HashTable) name)
   (filter-map
@@ -203,7 +257,15 @@ namespace: gxc
   result)
 
 (def (propagate-proof-effects! stx active inputs)
-  (let ((dependents (make-hash-table-eq)) (pending []))
+  (let ((defined (make-hash-table-eq))
+        (any-effect (make-hash-table-eq))
+        (dependents (make-hash-table-eq))
+        (pending []))
+    (for-each
+      (lambda (p)
+        (hash-for-each (lambda (k _) (hash-put! any-effect k #t))
+          (proof-effect-procedures p)))
+      active)
     (def (learn! name policy positions)
       (let* ((known (proof-effect-procedures policy))
              (old (hash-get known name)))
@@ -215,6 +277,7 @@ namespace: gxc
           (hash-put! known name
             (if (or (eq? positions #t) (not old)) positions
               (foldl (lambda (i r) (if (memq i r) r (cons i r))) old positions)))
+          (hash-put! any-effect name #t)
           (set! pending (cons (cons name policy) pending)))))
     (def (transfer! edge policy positions)
       (with ([name rhs . args] edge)
@@ -222,23 +285,49 @@ namespace: gxc
           (if (and args (pair? positions))
             (write-origins rhs args positions inputs)
             #t))))
+    ;; Collect bindings defined in this module first so we only record
+    ;; dependency edges for callees that can actually acquire new effects here.
+    (apply-collect-proof-bindings stx visit:
+      (lambda (hd rhs)
+        (visit-proof-bindings
+         (lambda (name _) (hash-put! defined name #t))
+         hd rhs)))
+    ;; Inspect dependencies inside apply-collect-proof-bindings so nested
+    ;; %#module and %#begin-syntax keep their exact expander context and phi.
     (apply-collect-proof-bindings stx visit:
       (lambda (hd rhs)
         (visit-proof-bindings
          (lambda (name rhs)
-           (apply-binding-effect-dependencies name rhs
-             refer: (lambda (ref args)
-                      (let (edge (cons* name rhs args))
-                        (hash-update! dependents ref (cut cons edge <>) [])
-                        (for-each (lambda (p)
-                                    (alet (positions (procedure-has-effect? p ref))
-                                      (transfer! edge p positions)))
-                          active)))
-             note: (lambda (effect)
-                     (for-each (lambda (p)
-                                 (when (eq? effect (proof-effect-name p))
-                                   (learn! name p #t)))
-                       active))))
+           (let ((seen-bare (make-hash-table-eq)))
+             (apply-binding-effect-dependencies name rhs
+               refer: (lambda (ref args)
+                        (let ((edge #f))
+                          (when (and (hash-get defined ref)
+                                     (or args
+                                         (and (not (hash-get seen-bare ref))
+                                              (begin (hash-put! seen-bare ref #t) #t))))
+                            (set! edge (cons* name rhs args))
+                            (hash-update! dependents ref (cut cons edge <>) []))
+                          (if (hash-get any-effect ref)
+                            (for-each (lambda (p)
+                                        (alet (positions (procedure-has-effect? p ref))
+                                          (transfer! (or edge (cons* name rhs args)) p positions)))
+                              active)
+                            ;; Fast single lookup for declared signature effects when
+                            ;; ref has no entry in any active policy table.
+                            (let (decl (optimizer-lookup-type ref))
+                              (when (and (!procedure? decl) (!procedure-signature decl))
+                                (let (effs (!signature-effect (!procedure-signature decl)))
+                                  (when (pair? effs)
+                                    (for-each (lambda (p)
+                                                (when (memq (proof-effect-name p) effs)
+                                                  (transfer! (or edge (cons* name rhs args)) p #t)))
+                                      active))))))))
+               note: (lambda (effect)
+                       (for-each (lambda (p)
+                                   (when (eq? effect (proof-effect-name p))
+                                     (learn! name p #t)))
+                         active)))))
          hd rhs)))
     (let solve ()
       (unless (null? pending)
@@ -266,21 +355,29 @@ namespace: gxc
          (hash-put! (proof-effect-procedures policy) binding
            (or (and (pair? positions) positions) (structural-rule binding 'writes-argument) #t)))))
    (hash-ref rules 'procedure-effect []))
-  (let (policies (map cdr policies))
+  (let ((policies (map cdr policies))
+        (published-by-name (make-hash-table-eq)))
     ;; Most modules have no source of an effect affecting these observations.
-    (let (active (filter (lambda (p) (apply-mentions-effect stx policy: p)) policies))
+    (let (active (find-active-proof-effects stx policies))
       (unless (null? active)
         (propagate-proof-effects! stx active inputs)
+        (for-each
+          (lambda (rule)
+            (let (head (cadr rule))
+              (hash-update! published-by-name (cadr head) (cut cons head <>) [])))
+          (hash-ref rules 'procedure-effect []))
         (apply-module-proof-definitions stx visit:
           (cut visit-proof-bindings
             (lambda (name _)
-              (let (published (binding-effect-declarations rules name))
+              (let (published (hash-ref published-by-name name []))
                 (for-each
                  (lambda (p)
                    (alet (positions (hash-get (proof-effect-procedures p) name))
                      (let (head (cons* 'procedure-effect name (proof-effect-name p)
                                   (if (pair? positions) positions [])))
-                       (unless (member ['declare-inference-rule name head] published)
+                       (unless (member head published)
+                         (set! published (cons head published))
+                         (hash-put! published-by-name name published)
                          (inference-add-rule! rules name head [])))))
                  active)))
             <> <>))))
@@ -316,23 +413,28 @@ namespace: gxc
    (else #f)))
 
 (def (invalidate-proof-facts facts policies occurs?)
-  (foldl
-   (lambda (policy surviving)
-     (def (affected? proof)
-       (let* ((relations (proof-effect-relations policy))
-              (goal (inference-proof-goal proof)))
-         (or (memq (car goal) relations)
-             (and (eq? (car goal) 'true)
-                  (predicate-atom-reads? (cdr goal) (cut memq <> relations))))))
-     (if (and (ormap affected? surviving) (occurs? policy))
-       (filter (lambda (p)
-                 (or (not (affected? p))
-                     (match (inference-proof-goal p)
-                       (['product-shape _ type . _] (not (shape-affected? type (proof-effect-name policy))))
-                       (else #f))))
-         surviving)
-       surviving))
-   facts policies))
+  (if (or (null? facts) (null? policies))
+    facts
+    (foldl
+     (lambda (policy surviving)
+       (if (null? surviving)
+         surviving
+         (let ()
+           (def (affected? proof)
+             (let* ((relations (proof-effect-relations policy))
+                    (goal (inference-proof-goal proof)))
+               (or (memq (car goal) relations)
+                   (and (eq? (car goal) 'true)
+                        (predicate-atom-reads? (cdr goal) (cut memq <> relations))))))
+           (if (and (ormap affected? surviving) (occurs? policy))
+             (filter (lambda (p)
+                       (or (not (affected? p))
+                           (match (inference-proof-goal p)
+                             (['product-shape _ type . _] (not (shape-affected? type (proof-effect-name policy))))
+                             (else #f))))
+               surviving)
+             surviving))))
+     facts policies)))
 
 ;; Record facts only for operands whose evaluation is a stable reference or a
 ;; numeric literal. Arbitrary expressions keep their ordinary evaluation order.

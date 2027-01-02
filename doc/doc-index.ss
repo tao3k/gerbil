@@ -15,10 +15,8 @@
 ;;; An output file that ends with .js gets a JavaScript module for the REPL of the site
 ;;; (src/gerbil/js/library.js) with the same instead.
 (import :std/misc/ports
-        :std/encoding/json
         :std/list/list
         :std/string/misc
-        :std/format
         :std/text/markup/md/defs)
 (export main)
 
@@ -200,7 +198,7 @@
                  (section ((cdr finders) (substring link (fx+ hash 1) (string-length link)))))
             (if section
               (set! entries (cons ((car finders) section name 0) entries))
-              (printf "%a: no section %a for %a\n" macro-index link name)))))
+              (displayln macro-index ": no section " link " for " name)))))
       (read-file-lines macro-index))
     (reverse entries)))
 
@@ -259,14 +257,15 @@
                  (list-sort string<? (hash-keys names))))))
 
 (def (write-javascript sections names port)
+  (def to-json (eval '(begin (import :std/encoding/json) json->string)))
   (display "export const sections = " port)
-  (display (json->string sections) port)
+  (display (to-json sections) port)
   (display ";\nexport const names = {" port)
   (for-each
     (lambda (entry)
-      (display (json->string (car entry)) port)
+      (display (to-json (car entry)) port)
       (display ":" port)
-      (display (json->string (cdr entry)) port)
+      (display (to-json (cdr entry)) port)
       (display ",\n" port))
     names)
   (display "};\n" port))
@@ -283,4 +282,4 @@
     (let-values (((sections names) (share-sections entries)))
       (call-with-output-file output
         (cut (if (string-suffix? ".js" output) write-javascript write-scheme) sections names <>)))
-    (printf "%a entries from %a pages in %a\n" (length entries) (length files) output)))
+    (displayln (length entries) " entries from " (length files) " pages in " output)))

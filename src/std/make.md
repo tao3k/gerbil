@@ -129,14 +129,32 @@ Use these keyword arguments with `make` or the [`defbuild-script` macro](build-s
     or else your `~/.gerbil/lib/` directory.
 
     When the shell can find `flock` or `lockf`, `make` and `make-clean` take an
-    exclusive lock on `libdir/.make/lock`. A second invocation targeting the
-    same library directory fails immediately. The lock is released when the
+    exclusive lock on `libdir/.make/lock`. By default (`lock-timeout: 0`), a
+    second invocation targeting the same library directory fails immediately;
+    passing a positive integer to `lock-timeout:` (or setting
+    `GERBIL_BUILD_LOCK_TIMEOUT` in seconds) waits up to that bound so concurrent
+    agents sharing a worktree serialize cleanly. The lock is released when the
     coordinator finishes or exits, including after an interruption. After
     forcibly terminating a build coordinator, wait for its compiler workers to
     exit before cleaning or rebuilding in the same library directory. Leave the
     lock file in place between builds. Hosts without either utility build
     without locking. Independent compiler invocations and different library
     directories sharing a `bindir:` or `build-deps:` are outside this lock.
+
+  - `lock-timeout:` specifies an exact non-negative integer timeout in seconds
+    when acquiring `libdir/.make/lock` (`0` by default, or initialized from
+    `GERBIL_BUILD_LOCK_TIMEOUT`).
+
+  - When compiled `:std/make/cas` is present on the load path and `target:` is
+    `'C` (unless `GERBIL_CAS=0` or `force: #t`), `make` automatically caches
+    relocatable Stage-0 frontend artifacts (with `.ssi`/`.ssxi` semantic early
+    cutoff), Two-Stage precompiled headers (`.pch`/`.gch`), GVM multi-host
+    object shards, and `-MD -MF` C-FFI header dependencies under
+    `GERBIL_CAS_DIR` (default `$XDG_CACHE_HOME/gerbil/cas-v2` or
+    `~/.cache/gerbil/cas-v2`), while incrementally pruning retired phase
+    artifacts and deleted module outputs via `libdir/.cas-projection.sexp`.
+    Set `GERBIL_CAS_TRACK=fast` for low-latency development builds (honoring
+    GCC 16 `preserve_none` + `musttail` `-O1` safety).
 
   - `bindir:` specifies the directory under which compiled executable files will be installed.
     If left unspecified, the default `#f` designates

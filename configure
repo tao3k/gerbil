@@ -57,7 +57,7 @@ ${gambit_config_help}
 Options understood and processed by Gerbil:
   --prefix=PREFIX       where to install Gerbil; default prefix is /opt/gerbil
   --with-gambit=TAG     integrated gambit git tag to check out for the build;
-                        defaults to ${default_gambit_tag}
+                        defaults to the pinned src/gambit submodule commit
   By default Gerbil uses multiple C host functions, grouping small modules
   with at most one exported entry and no method registrations into one host.
   --disable-structure-tag
@@ -78,6 +78,9 @@ Options understood and processed by Gerbil:
                         defaults to native
   --enable-shared[=no]  do (not) use shared libraries for libgerbil and libgambit
   --disable-shared      default is to enable shared libraries
+  --enable-aot-tools[=no]
+                        build standalone AOT Gerbil tools (default on Darwin)
+  --disable-aot-tools   dispatch tools through the gerbil binary
 
 Gerbil Standard Library features:
   --enable-deprecated   Enable building of deprecated packages; disabled by default
@@ -135,7 +138,6 @@ package_out_of_tree() {
 }
 
 readonly gerbil_targets=""
-readonly default_gambit_tag=73a3dd1c08593bf77bdc9fd124c40d0f222a6ff5
 readonly default_gambit_config="--enable-targets=${gerbil_targets} --enable-smp --enable-dynamic-clib --enable-default-runtime-options=tE8,f8,-8 --enable-trust-c-tco --enable-inline-jumps"
 prefix="/opt/gerbil"
 # Keep the host calling convention consistent in Gambit and generated C.
@@ -174,7 +176,15 @@ case $(uname) in
 esac
 
 gerbil_shared=f
-gambit_tag="${default_gambit_tag}"
+case $(uname) in
+    Darwin)
+        gerbil_aot_tools=yes
+        ;;
+    *)
+        gerbil_aot_tools=no
+        ;;
+esac
+gambit_tag=""
 gambit_config="${default_gambit_config} ${gambit_dir}"
 gambit_shared="--disable-shared"
 c_entries=default
@@ -234,6 +244,16 @@ while [ $# -gt 0 ]; do
         --disable-shared|--enable-shared=no)
             gerbil_shared=f
             gambit_shared="--disable-shared"
+            shift
+            ;;
+
+        --enable-aot-tools|--enable-aot-tools=yes)
+            gerbil_aot_tools=yes
+            shift
+            ;;
+
+        --disable-aot-tools|--enable-aot-tools=no)
+            gerbil_aot_tools=no
             shift
             ;;
 
@@ -383,7 +403,7 @@ else
     fi
 fi
 
-if [ ! -f MANIFEST -o ! -f src/gambit/configure ] ; then
+if [ ! -f src/gambit/configure ] || [ -n "${gambit_tag}" ] ; then
   if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1 ; then
     cat >&2 <<EOF
 This source tree is not a git checkout, and src/gambit has no Gambit sources.
@@ -395,13 +415,15 @@ EOF
     die
   fi
   if [ ! -f src/gambit/configure ] ; then
-    git submodule init || die
-    git submodule update --force || die
+    git submodule update --init --force src/gambit || die
   fi
-  (cd src/gambit && (git rev-parse --verify "${gambit_tag}^{commit}" >/dev/null 2>&1 || git fetch origin) && git checkout "${gambit_tag}" && touch configure config.status) || die
+  if [ -n "${gambit_tag}" ] ; then
+    (cd src/gambit && (git rev-parse --verify "${gambit_tag}^{commit}" >/dev/null 2>&1 || git fetch origin) && git checkout "${gambit_tag}") || die
+  fi
   unset gambit_stamp_version
 fi
 
+(cd src/gambit && touch configure) || die
 gambit_config="--prefix=${gerbil_prefix} --enable-march=${gambit_march} ${gambit_shared} ${gambit_config}"
 (export LDFLAGS="$LDFLAGS"; export CFLAGS="$CFLAGS"; cd src/gambit && ./configure $gambit_config ) || die
 
@@ -427,7 +449,8 @@ rm -f build-env.sh
 cat > build-env.sh <<EOF
 GERBIL_PREFIX=${gerbil_prefix}
 GERBIL_VERSION=${gerbil_version}
-export GERBIL_PREFIX GERBIL_VERSION
+GERBIL_BUILD_AOT_TOOLS=${gerbil_aot_tools}
+export GERBIL_PREFIX GERBIL_VERSION GERBIL_BUILD_AOT_TOOLS
 EOF
 
 if [ -n "$gerbil_version_string" ] ;

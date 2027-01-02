@@ -37,12 +37,120 @@ namespace: gx
 (def current-expander-compiling?
   (make-parameter #f))
 
+(def __expander-default-eval #f)
+(def __expander-default-compile #f)
+(def __direct-eval-miss (gensym 'direct-eval-miss))
+
+(def (core-set-default-eval! fn)
+  (set! __expander-default-eval fn))
+
+(def (core-set-default-compile! fn)
+  (set! __expander-default-compile fn))
 ;; Whether an imported module file is only expanded as far as its interface, until it
 ;; is evaluated. Its imports, exports and syntax are complete, but the expressions in it
 ;; aren't expanded; until then, module-context-code is a promise. For discovering
 ;; dependencies.
 (def current-expander-postpone-bodies?
   (make-parameter #f))
+
+;; Active deferred phase-section loaders when importing compiled .ssi interfaces.
+(def current-ssi-deferred-syntax
+  (make-parameter #f))
+(def current-ssi-deferred-types
+  (make-parameter #f))
+(def __deferred-module-syntax
+  (make-hash-table-eq weak-keys: #t))
+
+;; Deferred syntax sections (~1, ~2, ...) for a compiled .ssi module.
+;; Each entry in mods is [mod-path ctx phi expander-path].
+(defstruct deferred-syntax-box (mods deps loaded?)
+  final: #t)
+
+;; Lazy placeholder stored in syntax-binding raw-e for compiled .ssi macros.
+(defstruct deferred-syntax-value (box sym ctx phi)
+  final: #t)
+
+;; Deferred type sections (~0~types, ~1~types, ...) for a compiled .ssi block.
+(defstruct deferred-type-box (mods pending ctx phi marks path syntax-box binder saved-props type-binds loaded?)
+  final: #t)
+
+(def (force-deferred-syntax-box! box)
+  (unless (&deferred-syntax-box-loaded? box)
+    (set! (&deferred-syntax-box-loaded? box) #t)
+    (let ((deps (&deferred-syntax-box-deps box))
+          (mods (reverse (&deferred-syntax-box-mods box))))
+      (set! (&deferred-syntax-box-deps box) [])
+      (set! (&deferred-syntax-box-mods box) [])
+      (for-each force-deferred-syntax-box! deps)
+      (for-each
+        (lambda (entry)
+          (match entry
+            ([mod ctx phi path]
+             (parameterize ((current-expander-context ctx)
+                            (current-expander-phi phi)
+                            (current-expander-marks [])
+                            (current-expander-path path)
+                            (current-ssi-deferred-syntax #f)
+                            (current-ssi-deferred-types #f))
+               (load-module mod)))))
+        mods))))
+
+(def (force-deferred-module-syntax! ctx)
+  (when (module-context? ctx)
+    (alet (box (hash-get __deferred-module-syntax ctx))
+      (hash-remove! __deferred-module-syntax ctx)
+      (force-deferred-syntax-box! box))))
+
+(def (force-deferred-syntax-value! bind val)
+  (force-deferred-syntax-box! (&deferred-syntax-value-box val))
+  (let* ((sym (&deferred-syntax-value-sym val))
+         (v (##global-var-ref (##make-global-var sym)))
+         (raw (if (eq? v #!unbound)
+                (eval-syntax (core-quote-syntax sym))
+                v))
+         (resolved (if (or (expander? raw) (expander-context? raw))
+                     raw
+                     (make-user-expander raw
+                                         (&deferred-syntax-value-ctx val)
+                                         (&deferred-syntax-value-phi val)))))
+    (&syntax-binding-raw-e-set! bind resolved)
+    resolved))
+
+(def (force-deferred-types! box)
+  (unless (&deferred-type-box-loaded? box)
+    (set! (&deferred-type-box-loaded? box) #t)
+    (for-each
+      (lambda (b)
+        (when (eq? (&runtime-binding-raw-type b) box)
+          (&runtime-binding-raw-type-set! b #f)))
+      (&deferred-type-box-type-binds box))
+    (for-each
+      (lambda (entry)
+        (let (b (car entry))
+          (when (eq? (&binding-raw-properties b) box)
+            (&binding-raw-properties-set! b (cdr entry)))))
+      (&deferred-type-box-saved-props box))
+    (let ((sbox (&deferred-type-box-syntax-box box))
+          (mods (reverse (&deferred-type-box-mods box)))
+          (pending (&deferred-type-box-pending box))
+          (binder (&deferred-type-box-binder box)))
+      (set! (&deferred-type-box-type-binds box) [])
+      (set! (&deferred-type-box-saved-props box) [])
+      (set! (&deferred-type-box-mods box) [])
+      (set! (&deferred-type-box-pending box) [])
+      (when (and sbox (fx> (&deferred-type-box-phi box) 0))
+        (force-deferred-syntax-box! sbox))
+      (parameterize ((current-expander-context (&deferred-type-box-ctx box))
+                     (current-expander-phi (&deferred-type-box-phi box))
+                     (current-expander-marks (&deferred-type-box-marks box))
+                     (current-expander-path (&deferred-type-box-path box))
+                     (current-ssi-deferred-syntax #f)
+                     (current-ssi-deferred-types #f))
+        ;; Compiled ~types sections originate from (%#begin-syntax (load-module ...)),
+        ;; so they must execute one phase above the bindings they describe.
+        (parameterize ((current-expander-phi (fx1+ (&deferred-type-box-phi box))))
+          (for-each load-module mods))
+        (binder pending)))))
 
 ;; The target of the code that this expander compiles: by default, its own target, so
 ;; gxi expands for C and Gerbil in JavaScript for js. The compiler sets it for each module.
@@ -99,7 +207,7 @@ namespace: gx
       (set! self.super super))))
 
 ;; bindings
-(defstruct binding (id key phi properties)
+(defstruct binding (id key phi raw-properties)
   print: (id)
   constructor: :init!)
 
@@ -110,7 +218,7 @@ namespace: gx
     (set! self.phi phi)))
 
 ;; runtime bindings
-(defstruct (runtime-binding binding) (type macro mutable?)
+(defstruct (runtime-binding binding) (raw-type macro mutable?)
   print: ())
 (defstruct (local-binding runtime-binding) ())
 (defstruct (top-binding runtime-binding) ())
@@ -132,7 +240,7 @@ namespace: gx
   binding:::init!)
 
 ;; compile time bindings
-(defstruct (syntax-binding binding) (e)
+(defstruct (syntax-binding binding) (raw-e)
   final: #t print: ())
 (defstruct (import-binding binding) (e context weak?)
   final: #t print: ())
@@ -142,7 +250,7 @@ namespace: gx
 (defmethod {:init! syntax-binding}
   (lambda (self id key phi e)
     (binding:::init! self id key phi)
-    (set! self.e e)))
+    (set! self.raw-e e)))
 (defmethod {:init! import-binding}
   (lambda (self id key phi e ctx weak?)
     (binding:::init! self id key phi)
@@ -153,6 +261,52 @@ namespace: gx
   (lambda (self id key phi e)
     (binding:::init! self id key phi)
     (set! self.e e)))
+
+;; Transparent lazy accessors for deferred .ssi type and syntax sections.
+(def (binding-properties b)
+  (let (v (binding-raw-properties b))
+    (if (deferred-type-box? v)
+      (begin (force-deferred-types! v) (&binding-raw-properties b))
+      v)))
+(def (&binding-properties b)
+  (let (v (&binding-raw-properties b))
+    (if (deferred-type-box? v)
+      (begin (force-deferred-types! v) (&binding-raw-properties b))
+      v)))
+(def (binding-properties-set! b v)
+  (binding-raw-properties-set! b v))
+(def (&binding-properties-set! b v)
+  (&binding-raw-properties-set! b v))
+
+(def (runtime-binding-type b)
+  (let (v (runtime-binding-raw-type b))
+    (if (deferred-type-box? v)
+      (begin (force-deferred-types! v) (&runtime-binding-raw-type b))
+      v)))
+(def (&runtime-binding-type b)
+  (let (v (&runtime-binding-raw-type b))
+    (if (deferred-type-box? v)
+      (begin (force-deferred-types! v) (&runtime-binding-raw-type b))
+      v)))
+(def (runtime-binding-type-set! b v)
+  (runtime-binding-raw-type-set! b v))
+(def (&runtime-binding-type-set! b v)
+  (&runtime-binding-raw-type-set! b v))
+
+(def (syntax-binding-e b)
+  (let (v (syntax-binding-raw-e b))
+    (if (deferred-syntax-value? v)
+      (force-deferred-syntax-value! b v)
+      v)))
+(def (&syntax-binding-e b)
+  (let (v (&syntax-binding-raw-e b))
+    (if (deferred-syntax-value? v)
+      (force-deferred-syntax-value! b v)
+      v)))
+(def (syntax-binding-e-set! b v)
+  (syntax-binding-raw-e-set! b v))
+(def (&syntax-binding-e-set! b v)
+  (&syntax-binding-raw-e-set! b v))
 
 ;; expanders [syntax-binding-e]
 (defstruct expander (e)
@@ -210,9 +364,161 @@ namespace: gx
 (def (eval-expression+1 stx)
   (eval-syntax+1 stx #t))
 
+;; Direct compile-time evaluator for unwrapped leaf forms (%#quote,
+;; %#quote-syntax, %#ref) and pure %#call trees whose operands carry no
+;; declared types requiring interpreter contract guards. Validates the whole
+;; tree before executing any call so fallbacks never double-evaluate.
+(def (core-direct-eval-ref id phi ctx marks check-type?)
+  (let (bind (core-resolve-binding-identifier* id phi ctx marks))
+    (cond
+     ((not bind)
+      (let (sym (stx-e id))
+        (if (symbol? sym)
+          (let (val (##global-var-ref (##make-global-var sym)))
+            (if (##unbound? val) __direct-eval-miss val))
+          __direct-eval-miss)))
+     ((##structure? bind)
+      (case (##type-id (##structure-type bind))
+        ((gx#module-binding::t)
+         (if (or (and check-type? (&runtime-binding-type bind))
+                 (hash-get __deferred-module-syntax (&module-binding-context bind)))
+           __direct-eval-miss
+           (let (val (##global-var-ref (##make-global-var (&binding-id bind))))
+             (if (##unbound? val) __direct-eval-miss val))))
+        ((gx#extern-binding::t gx#top-binding::t gx#runtime-binding::t)
+         (if (and check-type? (&runtime-binding-type bind))
+           __direct-eval-miss
+           (let (val (##global-var-ref (##make-global-var (&binding-id bind))))
+             (if (##unbound? val) __direct-eval-miss val))))
+        (else __direct-eval-miss)))
+     (else __direct-eval-miss))))
+
+(def (core-try-direct-eval stx)
+  (if (syntax-wrap? stx)
+    __direct-eval-miss
+    (let (e (stx-e stx))
+      (if (not (pair? e))
+        __direct-eval-miss
+        (let (cdr-stx (##cdr e))
+          (if (syntax-wrap? cdr-stx)
+            __direct-eval-miss
+            (let ((hd (stx-e (##car e)))
+                  (tl (stx-e cdr-stx)))
+              (case hd
+                ((%#quote)
+                 (if (and (pair? tl) (null? (stx-e (##cdr tl))))
+                   (syntax->datum (##car tl))
+                   __direct-eval-miss))
+                ((%#quote-syntax)
+                 (if (and (pair? tl) (null? (stx-e (##cdr tl))))
+                   (core-quote-syntax (##car tl))
+                   __direct-eval-miss))
+                ((%#ref)
+                 (if (and (pair? tl) (null? (stx-e (##cdr tl))) (identifier? (##car tl)))
+                   (core-direct-eval-ref (##car tl)
+                                         (current-expander-phi)
+                                         (current-expander-context)
+                                         (current-expander-marks)
+                                         #f)
+                   __direct-eval-miss))
+                ((%#call)
+                 (let ((phi (current-expander-phi))
+                       (ctx (current-expander-context))
+                       (marks (current-expander-marks)))
+                   (def (unwrapped-list-tail stx-tail)
+                     (let lp ((cur stx-tail))
+                       (and (not (syntax-wrap? cur))
+                            (let (d (stx-e cur))
+                              (or (null? d)
+                                  (and (pair? d) (lp (##cdr d))))))))
+                   (def (ok? node check-type?)
+                     (and (not (syntax-wrap? node))
+                          (let (ne (stx-e node))
+                            (and (pair? ne)
+                                 (not (syntax-wrap? (##cdr ne)))
+                                 (let ((nhd (stx-e (##car ne)))
+                                       (ntl (stx-e (##cdr ne))))
+                                   (case nhd
+                                     ((%#quote %#quote-syntax)
+                                      (and (pair? ntl) (null? (stx-e (##cdr ntl)))))
+                                     ((%#ref)
+                                      (and (pair? ntl) (null? (stx-e (##cdr ntl)))
+                                           (identifier? (##car ntl))
+                                           (not (eq? (core-direct-eval-ref (##car ntl) phi ctx marks check-type?)
+                                                     __direct-eval-miss))))
+                                     ((%#call)
+                                      (and (pair? ntl)
+                                           (unwrapped-list-tail (##cdr ntl))
+                                           (let (rator (##car ntl))
+                                             (and (not (syntax-wrap? rator))
+                                                  (let (re (stx-e rator))
+                                                    (and (pair? re)
+                                                         (eq? (stx-e (##car re)) '%#ref)
+                                                         (not (syntax-wrap? (##cdr re)))
+                                                         (let (rtl (stx-e (##cdr re)))
+                                                           (and (pair? rtl) (null? (stx-e (##cdr rtl)))
+                                                                (identifier? (##car rtl))
+                                                                (let (proc (core-direct-eval-ref (##car rtl) phi ctx marks check-type?))
+                                                                  (and (not (eq? proc __direct-eval-miss))
+                                                                       (procedure? proc)))))))))
+                                           (let lp ((rest (stx-e (##cdr ntl))))
+                                             (if (pair? rest)
+                                               (and (ok? (##car rest) #t)
+                                                    (lp (stx-e (##cdr rest))))
+                                               #t))))
+                                     (else #f)))))))
+                   (def (exec node)
+                     (let* ((ne (stx-e node))
+                            (nhd (stx-e (##car ne)))
+                            (ntl (stx-e (##cdr ne))))
+                       (case nhd
+                         ((%#quote) (syntax->datum (##car ntl)))
+                         ((%#quote-syntax) (core-quote-syntax (##car ntl)))
+                         ((%#ref) (core-direct-eval-ref (##car ntl) phi ctx marks #f))
+                         ((%#call)
+                          (let* ((rator-id (##car (stx-e (##cdr (stx-e (##car ntl))))))
+                                 (proc (core-direct-eval-ref rator-id phi ctx marks #f))
+                                 (r0 (stx-e (##cdr ntl))))
+                            (cond
+                             ((null? r0) (proc))
+                             ((null? (stx-e (##cdr r0)))
+                              (proc (exec (##car r0))))
+                             (else
+                              (let* ((a0 (exec (##car r0)))
+                                     (r1 (stx-e (##cdr r0)))
+                                     (a1 (exec (##car r1)))
+                                     (r2 (stx-e (##cdr r1))))
+                                (cond
+                                 ((null? r2) (proc a0 a1))
+                                 ((null? (stx-e (##cdr r2)))
+                                  (proc a0 a1 (exec (##car r2))))
+                                 (else
+                                  (let* ((a2 (exec (##car r2)))
+                                         (r3 (stx-e (##cdr r2)))
+                                         (a3 (exec (##car r3)))
+                                         (r4 (stx-e (##cdr r3))))
+                                    (if (null? r4)
+                                      (proc a0 a1 a2 a3)
+                                      (apply proc a0 a1 a2 a3
+                                             (let lp ((cur r4) (acc []))
+                                               (if (pair? cur)
+                                                 (lp (stx-e (##cdr cur)) (cons (exec (##car cur)) acc))
+                                                 (reverse! acc))))))))))))))))
+                   (if (ok? stx #f)
+                     (exec stx)
+                     __direct-eval-miss)))
+                (else __direct-eval-miss)))))))))
+
 (def (eval-syntax* stx)
-  ((current-expander-eval)
-   ((current-expander-compile) stx)))
+  (let ((ev (current-expander-eval))
+        (cp (current-expander-compile)))
+    (if (and (eq? ev __expander-default-eval)
+             (eq? cp __expander-default-compile))
+      (let (res (core-try-direct-eval stx))
+        (if (eq? res __direct-eval-miss)
+          (ev (cp stx))
+          res))
+      (ev (cp stx)))))
 
 (def (core-expand stx (expression? #f))
   (def (expand)
@@ -234,56 +540,102 @@ namespace: gx
        (core-expand-expression stx)))))
 
 (def (core-expand-expression stx)
-  (def (sealed-expression? hd)
-    (and (sealed-syntax? hd)
-         (core-syntax-case hd ()
-           ((form . _)
-            (core-bound-identifier? form expression-form-binding?))
-           (else #f))))
+  (def orig-stx stx)
 
   (def (illegal-expression hd . _)
-    (raise-syntax-error #f "Bad syntax; illegal expression" stx hd))
+    (raise-syntax-error #f "Bad syntax; illegal expression" orig-stx hd))
 
-  (def (expand-e form hd)
-    (let (bind (if (binding? form) form (resolve-identifier form)))
+  (def (expand-e form hd phi ctx marks)
+    (let (bind (if (binding? form) form
+                   (core-resolve-binding-identifier* form phi ctx marks)))
       (cond
-       ((core-expander-binding? bind)
-        (core-apply-expander (&syntax-binding-e bind)
-          (stx-wrap-source hd (stx-source stx))))
-       ((syntax-binding? bind)
-        (core-expand-expression
-         (core-apply-expander (&syntax-binding-e bind)
-           (stx-wrap-source hd (stx-source stx)))))
+       ((and (##structure? bind)
+             (eq? (##type-id (##structure-type bind)) 'gx#syntax-binding::t))
+        (let (e (&syntax-binding-e bind))
+          (if (core-expander? e)
+            (core-apply-expander e (stx-wrap-source hd (stx-source orig-stx)))
+            (core-expand-expression
+             (core-apply-expander e (stx-wrap-source hd (stx-source orig-stx)))))))
        (else
-        (raise-syntax-error #f "Bad syntax; missing expander" stx form)))))
+        (raise-syntax-error #f "Bad syntax; missing expander" orig-stx form)))))
 
-  (let (hd (core-expand-head stx))
-    (cond
-     ((sealed-expression? hd) hd)
-     ((stx-pair? hd)
-      (let* ((form (stx-car hd))
-             (bind (and (identifier? form) (resolve-identifier form))))
-        (cond
-         ((or (not bind)
-              (not (core-expander-binding? bind)))
-          (expand-e '%%app ['%%app . hd]))
-         ((eq? (&binding-id bind) '%#begin)
-          (core-expand-block* hd illegal-expression))
-         ((expression-form-binding? bind)
-          (expand-e bind hd))
-         ((direct-special-form-binding? bind)
-          (core-expand-expression
-           (expand-e bind hd)))
-         (else
-          (illegal-expression hd)))))
-     ((core-bound-identifier? hd)
-      (illegal-expression hd))
-     ((identifier? hd)
-      (expand-e '%%ref ['%%ref hd]))
-     ((stx-datum? hd)
-      (expand-e '%#quote ['%#quote hd]))
-     (else
-      (illegal-expression hd)))))
+  (let ((phi (current-expander-phi))
+        (ctx (current-expander-context)))
+    (let loop ((hd stx) (marks (current-expander-marks)))
+      (cond
+       ((stx-pair? hd)
+        (let (form (stx-car hd))
+          (if (identifier? form)
+            (let (bind (core-resolve-binding-identifier* form phi ctx marks))
+              (cond
+               ((and (##structure? bind)
+                     (eq? (##type-id (##structure-type bind)) 'gx#syntax-binding::t))
+                (let (e (&syntax-binding-e bind))
+                  (if (##structure? e)
+                    (case (##type-id (##structure-type e))
+                      ((gx#expression-form::t)
+                       (if (sealed-syntax? hd)
+                         hd
+                         (core-apply-expander e (stx-wrap-source hd (stx-source orig-stx)))))
+                      ((gx#special-form::t)
+                       (if (eq? (&binding-id bind) '%#begin)
+                         (core-expand-block* hd illegal-expression)
+                         (core-expand-expression
+                          (core-apply-expander e (stx-wrap-source hd (stx-source orig-stx))))))
+                      ((gx#definition-form::t gx#top-special-form::t
+                        gx#module-special-form::t gx#core-expander::t)
+                       (if (eq? (&binding-id bind) '%#begin)
+                         (core-expand-block* hd illegal-expression)
+                         (illegal-expression hd)))
+                      ((gx#user-expander::t gx#macro-expander::t gx#rename-macro-expander::t)
+                       (let (rstx (core-apply-expander e hd))
+                         (if (eq? hd rstx)
+                           (expand-e '%%app ['%%app . hd] phi ctx (current-expander-marks))
+                           (loop rstx (current-expander-marks)))))
+                      (else
+                       (cond
+                        ((core-expander? e)
+                         (cond
+                          ((and (sealed-syntax? hd) (expression-form? e)) hd)
+                          ((eq? (&binding-id bind) '%#begin)
+                           (core-expand-block* hd illegal-expression))
+                          ((expression-form? e)
+                           (core-apply-expander e (stx-wrap-source hd (stx-source orig-stx))))
+                          ((direct-instance? special-form::t e)
+                           (core-expand-expression
+                            (core-apply-expander e (stx-wrap-source hd (stx-source orig-stx)))))
+                          (else
+                           (illegal-expression hd))))
+                        (else
+                         (let (rstx (core-apply-expander e hd))
+                           (if (eq? hd rstx)
+                             (expand-e '%%app ['%%app . hd] phi ctx (current-expander-marks))
+                             (loop rstx (current-expander-marks))))))))
+                    (let (rstx (core-apply-expander e hd))
+                      (if (eq? hd rstx)
+                        (expand-e '%%app ['%%app . hd] phi ctx (current-expander-marks))
+                        (loop rstx (current-expander-marks)))))))
+               (else
+                (expand-e '%%app ['%%app . hd] phi ctx marks))))
+            (expand-e '%%app ['%%app . hd] phi ctx marks))))
+       ((identifier? hd)
+        (let (bind (core-resolve-binding-identifier* hd phi ctx marks))
+          (cond
+           ((and (##structure? bind)
+                 (eq? (##type-id (##structure-type bind)) 'gx#syntax-binding::t))
+            (let (e (&syntax-binding-e bind))
+              (if (core-expander? e)
+                (illegal-expression hd)
+                (let (rstx (core-apply-expander e hd))
+                  (if (eq? hd rstx)
+                    (expand-e '%%ref ['%%ref hd] phi ctx (current-expander-marks))
+                    (loop rstx (current-expander-marks)))))))
+           (else
+            (expand-e '%%ref ['%%ref hd] phi ctx marks)))))
+       ((stx-datum? hd)
+        (expand-e '%#quote ['%#quote hd] phi ctx marks))
+       (else
+        (illegal-expression hd))))))
 
 (def (core-expand-expression+1 stx)
   (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
@@ -301,21 +653,28 @@ namespace: gx
   (def (step hd)
     (let (bind (resolve-identifier hd))
       (cond
-       ((runtime-binding? bind) stx)
-       ((syntax-binding? bind)
-        (core-apply-expander (&syntax-binding-e bind) stx))
        ((not bind) stx)
+       ((##structure? bind)
+        (case (##type-id (##structure-type bind))
+          ((gx#syntax-binding::t)
+           (core-apply-expander (&syntax-binding-e bind) stx))
+          ((gx#local-binding::t gx#module-binding::t gx#top-binding::t
+            gx#extern-binding::t gx#runtime-binding::t)
+           stx)
+          (else
+           (if (runtime-binding? bind)
+             stx
+             (raise-syntax-error #f "Bad syntax; no binding for head" stx)))))
        (else
         (raise-syntax-error #f "Bad syntax; no binding for head" stx)))))
 
-  (core-syntax-case stx ()
-    ((hd . _)
-     (identifier? hd)
-     (step hd))
-    (hd
-     (identifier? hd)
-     (step hd))
-    (else stx)))
+  (cond
+   ((stx-pair? stx)
+    (let (hd (stx-car stx))
+      (if (identifier? hd) (step hd) stx)))
+   ((identifier? stx)
+    (step stx))
+   (else stx)))
 
 (def (core-expand-head stx)
   (def (stop? stx)
@@ -548,18 +907,31 @@ namespace: gx
       (and (fx= phi (car slot)) (cdr slot))
       (and (fxzero? phi) slot))))
 
+(def (core-resolve-binding-identifier* stx phi ctx marks)
+  (let lp ((bind
+            (or (alet (qid (sealed-syntax-unwrap stx))
+                  (core-terminal-binding qid phi))
+                (core-resolve-identifier* stx phi ctx marks))))
+    (cond
+     ((not bind) #f)
+     ((##structure? bind)
+      (case (##type-id (##structure-type bind))
+        ((gx#import-binding::t)
+         (lp (&import-binding-e bind)))
+        ((gx#alias-binding::t)
+         (lp (core-resolve-identifier* (&alias-binding-e bind) phi ctx marks)))
+        (else bind)))
+     (else bind))))
+
+(def (core-resolve-binding-identifier stx
+                                      (phi (current-expander-phi))
+                                      (ctx (current-expander-context)))
+  (core-resolve-binding-identifier* stx phi ctx (current-expander-marks)))
+
 (def (resolve-identifier stx
                          (phi (current-expander-phi))
                          (ctx (current-expander-context)))
-  (or (alet (qid (sealed-syntax-unwrap stx))
-        (core-terminal-binding qid phi))
-      (let lp ((bind (core-resolve-identifier stx phi ctx)))
-        (cond
-         ((import-binding? bind)
-          (lp (&import-binding-e bind)))
-         ((alias-binding? bind)
-          (lp (core-resolve-identifier (&alias-binding-e bind) phi ctx)))
-         (else bind)))))
+  (core-resolve-binding-identifier* stx phi ctx (current-expander-marks)))
 
 (def (bind-identifier! stx val
                        (rebind? #f)
@@ -572,15 +944,15 @@ namespace: gx
          (else true)))
     (core-bind! (core-identifier-key stx) val rebind? phi ctx)))
 
-(def (core-resolve-identifier stx
-                              (phi (current-expander-phi))
-                              (ctx (current-expander-context)))
-  (let lp ((e stx) (marks (current-expander-marks)))
+(def (core-resolve-identifier* stx phi ctx marks)
+  (let lp ((e stx) (marks marks))
     (cond
      ((symbol? e)
-      (core-resolve-binding
-       e phi phi ctx
-       (if (or (null? marks) (null? (cdr marks))) marks (reverse marks))))
+      (if (null? marks)
+        (core-resolve-binding-in ctx phi phi e)
+        (core-resolve-binding
+         e phi phi ctx
+         (if (null? (##cdr marks)) marks (reverse marks)))))
      ((##structure? e)
       (case (##type-id (##structure-type e))
         ((gx#syntax-quote::t)
@@ -596,7 +968,7 @@ namespace: gx
                                  (&identifier-wrap-marks e)
                                  (foldl apply-mark (&identifier-wrap-marks e) marks))))
         ((gx#syntax-wrap::t)
-         (lp (&AST-e e) (apply-mark (&syntax-wrap-mark e) marks)))
+         (lp (&AST-e e) (apply-marks-outer-to-inner (&syntax-wrap-mark e) marks)))
         ((AST::t)
          (lp (&AST-e e) marks))
         (else
@@ -606,31 +978,40 @@ namespace: gx
      (else
       (raise-syntax-error #f "Bad identifier" stx)))))
 
+(def (core-resolve-identifier stx
+                              (phi (current-expander-phi))
+                              (ctx (current-expander-context)))
+  (core-resolve-identifier* stx phi ctx (current-expander-marks)))
+
 (def (core-resolve-binding-in ctx phi src-phi key)
-  (let lp ((ctx (core-context-shift ctx phi)) (dphi (fx- phi src-phi)))
-    (cond
-     ((core-context-resolve ctx key))
-     ((fxzero? dphi) #f)
-     ;; phi-displaced macro
-     ((fxpositive? dphi)
-      (lp (core-context-shift ctx -1) (fx1- dphi)))
-     (else
-      (lp (core-context-shift ctx +1) (fx1+ dphi))))))
+  (if (and (fxzero? phi) (fxzero? src-phi))
+    (core-context-resolve ctx key)
+    (let lp ((ctx (core-context-shift ctx phi)) (dphi (fx- phi src-phi)))
+      (cond
+       ((core-context-resolve ctx key))
+       ((fxzero? dphi) #f)
+       ;; phi-displaced macro
+       ((fxpositive? dphi)
+        (lp (core-context-shift ctx -1) (fx1- dphi)))
+       (else
+        (lp (core-context-shift ctx +1) (fx1+ dphi)))))))
 
 ;; identifier key:
 ;;  original source: id
 ;;  macro introduced: [id . top-mark] => subst => eid
 (def (core-resolve-binding id phi src-phi ctx marks)
-  (let lp ((ctx ctx) (src-phi src-phi) (rest marks))
-    (if (pair? rest)
-      (let* ((hd (car rest))
-             (subst (&expander-mark-subst hd)))
-        (or (let (key (and subst (hash-get subst id)))
-              (and key (core-resolve-binding-in ctx phi src-phi key)))
-            (lp (&expander-mark-context hd)
-                (&expander-mark-phi hd)
-                (cdr rest))))
-      (core-resolve-binding-in ctx phi src-phi id))))
+  (if (null? marks)
+    (core-resolve-binding-in ctx phi src-phi id)
+    (let lp ((ctx ctx) (src-phi src-phi) (rest marks))
+      (if (pair? rest)
+        (let* ((hd (##car rest))
+               (subst (&expander-mark-subst hd)))
+          (or (let (key (and subst (hash-get subst id)))
+                (and key (core-resolve-binding-in ctx phi src-phi key)))
+              (lp (&expander-mark-context hd)
+                  (&expander-mark-phi hd)
+                  (##cdr rest))))
+        (core-resolve-binding-in ctx phi src-phi id)))))
 
 (def (core-bind! key val
                  (rebind? false)
@@ -834,17 +1215,25 @@ namespace: gx
   (and (syntax-binding? bind)
        (is? (&syntax-binding-e bind))))
 
+;; Expander kinds that never originate from compiled .ssi %#define-syntax
+;; extern references (core forms and private module features).
+(def (eager-expander-binding? bind is?)
+  (and (syntax-binding? bind)
+       (let (e (&syntax-binding-raw-e bind))
+         (and (not (deferred-syntax-value? e))
+              (is? e)))))
+
 (def (core-expander-binding? bind)
-  (expander-binding? bind core-expander?))
+  (eager-expander-binding? bind core-expander?))
 (def (expression-form-binding? bind)
-  (expander-binding? bind expression-form?))
+  (eager-expander-binding? bind expression-form?))
 (def (direct-special-form-binding? bind)
   (def (direct-special-form? obj)
     (direct-instance? special-form::t obj))
-  (expander-binding? bind direct-special-form?))
+  (eager-expander-binding? bind direct-special-form?))
 
 (def (special-form-binding? bind)
-  (expander-binding? bind special-form?))
+  (eager-expander-binding? bind special-form?))
 
 
 (def (feature-binding? bind)
@@ -854,7 +1243,7 @@ namespace: gx
   (expander-binding? bind feature?))
 
 (def (private-feature-binding? bind)
-  (expander-binding? bind private-feature-expander?))
+  (eager-expander-binding? bind private-feature-expander?))
 
 (def (core-bound-identifier? id (bound? core-expander-binding?))
   (and (identifier? id)
@@ -899,9 +1288,11 @@ namespace: gx
   (apply cons* (core-quote-syntax hd) rest))
 
 (def (core-resolve-path stx-path (rel #f))
-  (let ((path (stx-e stx-path))
-        (reldir
-         (let lp ((relsrc (or (stx-source stx-path) rel)))
+  (let* ((path (stx-e stx-path))
+         (exp-path (current-expander-path))
+         (exp-dir (and (pair? exp-path) (path-directory (##car exp-path))))
+         (reldir
+          (let lp ((relsrc (or (stx-source stx-path) rel)))
             (cond
              ((AST? relsrc)
               (lp (or (stx-source relsrc)
@@ -910,11 +1301,13 @@ namespace: gx
               (path-directory (source-location-path relsrc)))
              ((string? relsrc)
               (path-directory relsrc))
-             ((not (null? (current-expander-path)))
-              (path-directory (car (current-expander-path))))
+             (exp-dir exp-dir)
              (else
               (current-directory))))))
-    (path-expand path (path-normalize reldir))))
+    (path-expand path
+                 (if (and exp-dir (equal? reldir exp-dir))
+                   reldir
+                   (path-normalize reldir)))))
 
 (def (core-deserialize-mark repr (ctx (current-expander-context)))
   (match repr

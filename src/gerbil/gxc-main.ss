@@ -30,6 +30,7 @@
   (displayln " -Werror                     treat compiler warnings as errors")
   (displayln " -V                          be verbose during compilation")
   (displayln " -g                          compile with debug symbols; c code is compiled with -g")
+  (displayln " -g-src                      compile with Scheme source debug info without C -g")
   (displayln " -include-gambit-sharp       include _gambit# with necessary cond expand features")
   (displayln " -prelude <sexpr>            add [-prelude <sexpr>] to gsc options")
   (displayln " -cc-options <string>        add [-cc-options <string>] to gsc options")
@@ -127,6 +128,10 @@
          (("-g")
           (set! keep-scm #t)
           (set! debug #t)
+          (lp rest))
+         (("-g-src")
+          (set! keep-scm #t)
+          (set! debug 'src)
           (lp rest))
          (("-fixpoint-budget" "-inference-budget")
           (match rest
@@ -289,6 +294,63 @@
       => (lambda (path) (call-with-output-file path write-result)))
      (else (write-result (current-output-port))))))
 
+;; Persistent Stage-0 RPC worker: amortizes Gerbil/expander/stdlib `.ssi` boot
+;; across many `-compile-source` invocations while keeping per-module logs intact.
+;; Protocol:
+;;   Worker -> Parent: ready
+;;   Parent -> Worker: #(cwd log-file argv-list)
+;;   Worker -> Parent: ok | (err status-int)
+(def (gxc-compile-source-worker)
+  (let ((proto-in  (current-input-port))
+        (proto-out (current-output-port)))
+    (write 'ready proto-out)
+    (newline proto-out)
+    (force-output proto-out)
+    (let loop ()
+      (let (req (read proto-in))
+        (unless (eof-object? req)
+          (let (reply
+                (if (not (and (vector? req) (= (vector-length req) 3)))
+                  '(err 1)
+                  (let ((dir      (vector-ref req 0))
+                        (log-file (vector-ref req 1))
+                        (argv     (vector-ref req 2)))
+                    (with-catch
+                     (lambda (e)
+                       (with-catch void
+                         (lambda ()
+                           (call-with-output-file log-file
+                             (lambda (p)
+                               (display-exception e p)
+                               (force-output p)))))
+                       '(err 1))
+                     (lambda ()
+                       (current-directory dir)
+                       (call-with-output-file log-file
+                         (lambda (log-port)
+                           (parameterize ((current-output-port log-port)
+                                          (current-error-port  log-port))
+                             (with-catch
+                              (lambda (e)
+                                (display-exception e log-port)
+                                (force-output log-port)
+                                '(err 1))
+                              (lambda ()
+                                (let ((values compile-exe? lang opts files)
+                                      (gxc-parse-args argv))
+                                  (unless (and (pgetq compile-source: opts)
+                                               (not compile-exe?)
+                                               (not (pgetq dependencies: opts)))
+                                    (error "invalid worker compile-source request" argv))
+                                  (call-with-compilation-target opts (cut set-lang! lang))
+                                  (gxc-write-source files opts)
+                                  (force-output log-port)
+                                  'ok)))))))))))
+            (write reply proto-out)
+            (newline proto-out)
+            (force-output proto-out)
+            (loop)))))))
+
 (def (gxc-main . args)
   (let ((values compile-exe? lang opts files)
         (gxc-parse-args args))
@@ -297,23 +359,26 @@
     (when (and (pgetq compile-source: opts)
                (or compile-exe? (pgetq dependencies: opts)))
       (error "-compile-source cannot be combined with -deps or -exe"))
-    ;; the language can be a module of the library, and its macros choose code for the target
-    (call-with-compilation-target opts (cut set-lang! lang))
-    (cond
-     ((pgetq dependencies: opts)
-      (gxc-write-dependencies files opts))
-     ((pgetq compile-source: opts)
-      (gxc-write-source files opts))
-     (compile-exe?
-      (let lp ((rest files))
-        (match rest
-          ([last]
-           (gxc-compile-exe last opts))
-          ([file . rest]
-           (gxc-compile-file file opts)
-           (lp rest))
-          (else
-           (gxc-print-usage!)
-           (exit 1)))))
-     (else
-      (for-each (cut gxc-compile-file <> opts) files)))))
+    (if (and (pgetq compile-source: opts) (null? files))
+      (gxc-compile-source-worker)
+      (begin
+        ;; the language can be a module of the library, and its macros choose code for the target
+        (call-with-compilation-target opts (cut set-lang! lang))
+        (cond
+         ((pgetq dependencies: opts)
+          (gxc-write-dependencies files opts))
+         ((pgetq compile-source: opts)
+          (gxc-write-source files opts))
+         (compile-exe?
+          (let lp ((rest files))
+            (match rest
+              ([last]
+               (gxc-compile-exe last opts))
+              ([file . rest]
+               (gxc-compile-file file opts)
+               (lp rest))
+              (else
+               (gxc-print-usage!)
+               (exit 1)))))
+         (else
+          (for-each (cut gxc-compile-file <> opts) files)))))))

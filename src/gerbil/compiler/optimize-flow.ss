@@ -64,64 +64,161 @@ namespace: gxc
 ;; Cycles, cross-region edges, missing targets and orphan blocks are rejected.
 ;; This control graph does not split individual values. The opt-in bundle view
 ;; below adds result routes; component/arity obligations stay with opaque forms.
-(def (flow-graph->syntax (graph : flow-graph))
-  (let ((blocks (make-hash-table-eq)) (seen (make-hash-table-eq)))
-    (def (lookup (id : :fixnum)) => flow-block
-      (: (or (hash-get blocks id) (BUG lookup "missing flow block" id)) flow-block))
-    (def (wrap form source) (xform-wrap-source form source))
-    (def (sequence expression (next :? :fixnum) (stop :? :fixnum) source)
-      (if (eqv? next stop)
-        expression
-        (wrap ['%#begin expression (region next stop)] source)))
-    (def (region (id : :fixnum) (stop :? :fixnum))
-      (when (eqv? id stop)
-        (BUG region "empty flow region" id))
-      (using (block (lookup id) : flow-block)
-        (let ((expression block.expression) (exit block.exit) (source block.source))
-          (when (hash-get seen id)
-            (BUG region "cyclic or shared flow region" id))
-          (hash-put! seen id #t)
-          (cond
-           ((flow-branch? exit)
-            (when expression (BUG region "branch block has an expression" id))
-            (using (exit : flow-branch)
-              (let* ((join exit.join)
-                     (K (region exit.consequent join))
-                     (E (region exit.alternate join))
-                     (branch (wrap ['%#if exit.test K E] source)))
-                (sequence branch join stop source))))
-           (else
-            (unless expression (BUG region "flow block has no expression" id))
-            (cond
-             ((flow-return? exit)
-              (when stop (BUG region "return before flow join" id stop))
-              expression)
-             ((flow-next? exit)
-              (using (exit : flow-next)
-                (sequence expression exit.target stop source)))
-             ((flow-abort? exit)
-              (unless (ast-case expression (%#begin-annotation @abort)
-                        ((%#begin-annotation (@abort) _) #t)
-                        (_ #f))
-                (BUG region "flow abort lacks nonreturn evidence" id))
-              (using (exit : flow-abort)
-                (sequence expression exit.resume stop source)))
-             (else (BUG region "invalid flow exit" exit))))))))
-    (for-each
-      (lambda ((block : flow-block))
-        (let (id block.id)
-          (when (< id 0) (BUG flow-graph->syntax "invalid flow block id" id))
-          (when (hash-get blocks id) (BUG flow-graph->syntax "duplicate flow block" id))
-          (hash-put! blocks id block)))
-      graph.blocks)
-    (let (result (region graph.entry #f))
-      (unless (= (hash-length seen) (hash-length blocks))
-        (BUG flow-graph->syntax "orphan flow blocks" graph))
-      result)))
+;; Build a fast lookup index for flow blocks. Lowered graphs assign contiguous
+;; ids 0..N-1 so vector indexing avoids hash-table allocations; non-contiguous
+;; graphs fall back to an eq hash table while applying identical validation.
+;; Returns (values vec ht n) where exactly one of vec or ht is non-#f.
+(def (flow-block-index (graph : flow-graph) (who : :symbol))
+  (let* ((bs graph.blocks)
+         (n (length bs))
+         (vec (make-vector n #f)))
+    (let loop ((rest bs) (contiguous? #t))
+      (cond
+       ((null? rest)
+        (if contiguous?
+          (values vec #f n)
+          (let (ht (make-hash-table-eq))
+            (for-each
+              (lambda ((block : flow-block))
+                (let (id block.id)
+                  (when (< id 0) (BUG who "invalid flow block id" id))
+                  (when (hash-get ht id) (BUG who "duplicate flow block" id))
+                  (hash-put! ht id block)))
+              bs)
+            (values #f ht n))))
+       (else
+        (let ((block (: (car rest) flow-block)))
+          (let (id block.id)
+            (when (< id 0) (BUG who "invalid flow block id" id))
+            (if (and contiguous? (< id n))
+              (begin
+                (when (vector-ref vec id) (BUG who "duplicate flow block" id))
+                (vector-set! vec id block)
+                (loop (cdr rest) #t))
+              (loop (cdr rest) #f)))))))))
 
+(def (flow-block-ref vec ht (id : :fixnum) (who : :symbol)) => flow-block
+  (let (blk (if vec
+              (and (>= id 0) (< id (vector-length vec)) (vector-ref vec id))
+              (hash-get ht id)))
+    (: (or blk (BUG who "missing flow block" id)) flow-block)))
+
+(def (flow-graph->syntax (graph : flow-graph))
+  (let-values (((vec ht n) (flow-block-index graph 'flow-graph->syntax)))
+    (let ((seen-vec (and vec (make-vector n #f)))
+          (seen-ht (and (not vec) (make-hash-table-eq)))
+          (seen-count 0))
+      (def (lookup (id : :fixnum)) => flow-block
+        (flow-block-ref vec ht id 'lookup))
+      (def (mark-seen! (id : :fixnum))
+        (if seen-vec
+          (begin
+            (when (vector-ref seen-vec id)
+              (BUG region "cyclic or shared flow region" id))
+            (vector-set! seen-vec id #t))
+          (begin
+            (when (hash-get seen-ht id)
+              (BUG region "cyclic or shared flow region" id))
+            (hash-put! seen-ht id #t)))
+        (set! seen-count (fx1+ seen-count)))
+      (def (wrap form source) (xform-wrap-source form source))
+      (def (sequence expression (next :? :fixnum) (stop :? :fixnum) source)
+        (if (eqv? next stop)
+          expression
+          (wrap ['%#begin expression (region next stop)] source)))
+      (def (region (id : :fixnum) (stop :? :fixnum))
+        (when (eqv? id stop)
+          (BUG region "empty flow region" id))
+        (using (block (lookup id) : flow-block)
+          (let ((expression block.expression) (exit block.exit) (source block.source))
+            (mark-seen! id)
+            (cond
+             ((flow-branch? exit)
+              (when expression (BUG region "branch block has an expression" id))
+              (using (exit : flow-branch)
+                (let* ((join exit.join)
+                       (K (region exit.consequent join))
+                       (E (region exit.alternate join))
+                       (branch (wrap ['%#if exit.test K E] source)))
+                  (sequence branch join stop source))))
+             (else
+              (unless expression (BUG region "flow block has no expression" id))
+              (cond
+               ((flow-return? exit)
+                (when stop (BUG region "return before flow join" id stop))
+                expression)
+               ((flow-next? exit)
+                (using (exit : flow-next)
+                  (sequence expression exit.target stop source)))
+               ((flow-abort? exit)
+                (unless (ast-case expression (%#begin-annotation @abort)
+                          ((%#begin-annotation (@abort) _) #t)
+                          (_ #f))
+                  (BUG region "flow abort lacks nonreturn evidence" id))
+                (using (exit : flow-abort)
+                  (sequence expression exit.resume stop source)))
+               (else (BUG region "invalid flow exit" exit))))))))
+      (let (result (region graph.entry #f))
+        (unless (fx= seen-count n)
+          (BUG flow-graph->syntax "orphan flow blocks" graph))
+        result))))
+
+;; Validate structural flow-graph invariants without rebuilding syntax wrappers.
 (def (verify-flow-graph (graph : flow-graph)) => :boolean
-  (flow-graph->syntax graph)
-  #t)
+  (let-values (((vec ht n) (flow-block-index graph 'flow-graph->syntax)))
+    (let ((seen-vec (and vec (make-vector n #f)))
+          (seen-ht (and (not vec) (make-hash-table-eq)))
+          (seen-count 0))
+      (def (lookup (id : :fixnum)) => flow-block
+        (flow-block-ref vec ht id 'lookup))
+      (def (mark-seen! (id : :fixnum))
+        (if seen-vec
+          (begin
+            (when (vector-ref seen-vec id)
+              (BUG region "cyclic or shared flow region" id))
+            (vector-set! seen-vec id #t))
+          (begin
+            (when (hash-get seen-ht id)
+              (BUG region "cyclic or shared flow region" id))
+            (hash-put! seen-ht id #t)))
+        (set! seen-count (fx1+ seen-count)))
+      (def (step (next :? :fixnum) (stop :? :fixnum))
+        (unless (eqv? next stop)
+          (region next stop)))
+      (def (region (id : :fixnum) (stop :? :fixnum))
+        (when (eqv? id stop)
+          (BUG region "empty flow region" id))
+        (using (block (lookup id) : flow-block)
+          (let ((expression block.expression) (exit block.exit))
+            (mark-seen! id)
+            (cond
+             ((flow-branch? exit)
+              (when expression (BUG region "branch block has an expression" id))
+              (using (exit : flow-branch)
+                (let (join exit.join)
+                  (region exit.consequent join)
+                  (region exit.alternate join)
+                  (step join stop))))
+             (else
+              (unless expression (BUG region "flow block has no expression" id))
+              (cond
+               ((flow-return? exit)
+                (when stop (BUG region "return before flow join" id stop)))
+               ((flow-next? exit)
+                (using (exit : flow-next)
+                  (step exit.target stop)))
+               ((flow-abort? exit)
+                (unless (ast-case expression (%#begin-annotation @abort)
+                          ((%#begin-annotation (@abort) _) #t)
+                          (_ #f))
+                  (BUG region "flow abort lacks nonreturn evidence" id))
+                (using (exit : flow-abort)
+                  (step exit.resume stop)))
+               (else (BUG region "invalid flow exit" exit))))))))
+      (region graph.entry #f)
+      (unless (fx= seen-count n)
+        (BUG flow-graph->syntax "orphan flow blocks" graph))
+      #t)))
 
 ;; Experimental result routing. A value id names a WHOLE bundle, including zero
 ;; or multiple values, never an implicit single-value temporary. Joins select an
@@ -294,30 +391,66 @@ namespace: gxc
                          (transfer : :procedure) (split : :procedure)
                          (join : :procedure) (visit #f)) => flow-analysis
   (verify-flow-graph graph)
-  (let ((blocks (make-hash-table-eq))
-        (entries (make-hash-table-eq))
-        (exits (make-hash-table-eq)))
-    (def (lookup (id : :fixnum)) => flow-block
-      (: (or (hash-get blocks id) (BUG lookup "missing flow block" id)) flow-block))
+  (let-values (((vec ht _) (flow-block-index graph 'analyze-flow-graph)))
+    (let ((entries (make-hash-table-eq))
+          (exits (make-hash-table-eq)))
+      (def (lookup (id : :fixnum)) => flow-block
+        (flow-block-ref vec ht id 'lookup))
+      (def (walk (id :? :fixnum) (stop :? :fixnum) (path :? List))
+        (cond
+         ((not path) #f)
+         ((eqv? id stop) path)
+         (else
+          (using (block (lookup id) : flow-block)
+            (hash-put! entries id path)
+            (let* ((exit block.exit)
+                   (test (and (flow-branch? exit) (flow-branch-test exit))))
+              ;; Transfer effects from the surviving expression, and split on the source predicate.
+              (when visit (visit block path))
+              (cond
+               ((flow-abort? exit)
+                (hash-put! exits id #f)
+                #f)
+               ((flow-branch? exit)
+                (using (exit : flow-branch)
+                  (let (out (:? (transfer exit.test path) List))
+                    (hash-put! exits id out)
+                    (and out
+                         (let-values (((K E) (split test out)))
+                           (let* ((K-out (walk exit.consequent exit.join K))
+                                  (E-out (walk exit.alternate exit.join E)))
+                             (walk exit.join stop (join K-out E-out))))))))
+               (else
+                (let (out (:? (transfer block.expression path) List))
+                  (hash-put! exits id out)
+                  (cond
+                   ((flow-return? exit) out)
+                   ((flow-next? exit)
+                    (using (exit : flow-next) (walk exit.target stop out)))
+                   (else (BUG walk "invalid flow exit" exit)))))))))))
+      (make-flow-analysis entries exits (walk graph.entry #f incoming)))))
+
+;; Fast path for freshly lowered graphs where callers only need the normal-exit
+;; path and/or per-block visitor side effects, without allocating entries/exits
+;; hash tables or running an extra pre-verification pass.
+(def (analyze-flow-graph/normal (graph : flow-graph) (incoming :? List)
+                                (transfer : :procedure) (split : :procedure)
+                                (join : :procedure) (visit #f)) => (Maybe List)
+  (let (blocks (list->vector graph.blocks))
     (def (walk (id :? :fixnum) (stop :? :fixnum) (path :? List))
       (cond
        ((not path) #f)
        ((eqv? id stop) path)
        (else
-        (using (block (lookup id) : flow-block)
-          (hash-put! entries id path)
+        (using (block (: (vector-ref blocks id) flow-block) : flow-block)
           (let* ((exit block.exit)
                  (test (and (flow-branch? exit) (flow-branch-test exit))))
-            ;; Transfer effects from the surviving expression, and split on the source predicate.
             (when visit (visit block path))
             (cond
-             ((flow-abort? exit)
-              (hash-put! exits id #f)
-              #f)
+             ((flow-abort? exit) #f)
              ((flow-branch? exit)
               (using (exit : flow-branch)
                 (let (out (:? (transfer exit.test path) List))
-                  (hash-put! exits id out)
                   (and out
                        (let-values (((K E) (split test out)))
                          (let* ((K-out (walk exit.consequent exit.join K))
@@ -325,16 +458,12 @@ namespace: gxc
                            (walk exit.join stop (join K-out E-out))))))))
              (else
               (let (out (:? (transfer block.expression path) List))
-                (hash-put! exits id out)
                 (cond
                  ((flow-return? exit) out)
                  ((flow-next? exit)
                   (using (exit : flow-next) (walk exit.target stop out)))
                  (else (BUG walk "invalid flow exit" exit)))))))))))
-    (for-each
-      (lambda ((block : flow-block)) (hash-put! blocks block.id block))
-      graph.blocks)
-    (make-flow-analysis entries exits (walk graph.entry #f incoming))))
+    (walk graph.entry #f incoming)))
 
 ;; Explicit test/experimentation entry point; optimize-source does not call it.
 ;; The ordinary structural visitor keeps lexical/annotation/phase boundaries and

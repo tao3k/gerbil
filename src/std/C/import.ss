@@ -53,6 +53,38 @@
   (def (import-header stx)
     (datum->syntax (stx-car stx) (with-header-arguments stx binding-module)))
 
+  ;; in-process and content-hashed on-disk cache for def-C-header forms
+  (def +header-definitions-cache+ (make-hash-table))
+
+  (def (header-defs-cache-file hash)
+    (path-expand (string-append "c-import-defs/" hash ".scm") (path-expand "lib" (gerbil-path))))
+
+  (def (read-cached-header-defs hash)
+    (or (hash-get +header-definitions-cache+ hash)
+        (let (file (header-defs-cache-file hash))
+          (and (file-exists? file)
+               (with-catch false
+                 (lambda ()
+                   (let (entry (call-with-input-file file read))
+                     (and (pair? entry) (list? (car entry)) (list? (cdr entry))
+                          (begin
+                            (hash-put! +header-definitions-cache+ hash entry)
+                            entry)))))))))
+
+  (def (write-cached-header-defs! hash entry)
+    (hash-put! +header-definitions-cache+ hash entry)
+    (with-catch void
+      (lambda ()
+        (let* ((file (header-defs-cache-file hash))
+               (dir (path-directory file))
+               (tmp (string-append file "." (number->string (random-integer 4294967296)) ".tmp")))
+          (make-directories dir)
+          (call-with-output-file [path: tmp char-encoding: 'UTF-8]
+            (lambda (port) (write entry port) (newline port)))
+          (with-catch
+            (lambda (_) (with-catch void (lambda () (delete-file tmp))))
+            (lambda () (rename-file tmp file)))))))
+
   ;; the names are those of the user, and the forms are the ones that this module imports
   (def (header-definitions stx)
     (def (form->syntax form)
@@ -69,10 +101,17 @@
         (unless only
           (raise-syntax-error #f "Bad syntax; only: with the names to define is needed here" stx))
         (let* (((values text headers roots) (read-headers more headers flags))
-               (bindings (only-bindings (read-bindings text headers flags roots [gambit-header]) only))
-               (missing (missing-names bindings headers flags [link ... "-lm"])))
-          (with-syntax (((header ...) headers)
-                        ((form ...) (map form->syntax (binding-forms bindings missing))))
+               (hash (module-hash text headers flags link roots only))
+               (entry
+                (or (read-cached-header-defs hash)
+                    (let* ((bindings (only-bindings (read-bindings text headers flags roots [gambit-header] only) only))
+                           (missing (missing-names bindings headers flags [link ... "-lm"]))
+                           (forms (binding-forms bindings missing))
+                           (computed (cons headers forms)))
+                      (write-cached-header-defs! hash computed)
+                      computed))))
+          (with-syntax (((header ...) (car entry))
+                        ((form ...) (map form->syntax (cdr entry))))
             #'(begin (C-include header ...) form ...))))))
 
   ;; strings, and then options
@@ -169,11 +208,18 @@
   (def gambit-header
     (string-append "\"" (path-expand "~~include/gambit.h") "\""))
 
+  (def +cc-version+ #f)
+  (def (cc-version)
+    (or +cc-version+
+        (let (v (run-process [(cc-command) ... "--version"]))
+          (set! +cc-version+ v)
+          v)))
+
   (def (module-hash text headers flags link roots only)
     (text-hash
      (object->string
       [generator-version (gerbil-version-string) (system-version) (object->string (system-type))
-       (cc-command) (run-process [(cc-command) ... "--version"])
+       (cc-command) (cc-version)
        headers flags link (library-stamps link) roots only text])))
 
   (def (module-name header)
@@ -217,7 +263,7 @@
       (unwind-protect
         (begin
           (let* ((headers-there (copy-headers headers flags text package lib))
-                 (bindings (read-bindings text headers flags roots [gambit-header]))
+                 (bindings (read-bindings text headers flags roots [gambit-header] only))
                  (bindings (if only (only-bindings bindings only) bindings))
                  (missing (missing-names bindings headers flags [link ... "-lm"])))
             (call-with-output-file [path: source char-encoding: 'UTF-8]

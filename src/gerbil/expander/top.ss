@@ -26,6 +26,45 @@ namespace: gx
 ;;  if in module core-top-context
 ;;   then syntax is residualized to core expanded form
 ;;   else syntax is evaled to quoted compile-time value
+;; Recognize compiled .ssi phase-section load forms:
+;; (%#begin-syntax (%#call (%#ref load-module) (%#quote "<mod>~...")))
+(def (ssi-types-section-name? str)
+  (let ((len (string-length str))
+        (nlen 6))
+    (let lp ((i 0))
+      (and (fx<= (fx+ i nlen) len)
+           (or (and (eq? (string-ref str i) #\~)
+                    (equal? (substring str i (fx+ i nlen)) "~types"))
+               (lp (fx1+ i)))))))
+
+(def (ssi-deferred-load-module-name stx)
+  (core-syntax-case stx (%#begin-syntax %#call %#ref %#quote)
+    ((%#begin-syntax (%#call (%#ref lm) (%#quote mod)))
+     (and (eq? (stx-e lm) 'load-module)
+          (stx-string? mod))
+     (stx-e mod))
+    (else #f)))
+
+(def (ssi-declarative-syntax-body? forms)
+  (let lp ((rest forms))
+    (match rest
+      ([hd . rest]
+       (if (stx-pair? hd)
+         (let (head (stx-car hd))
+           (if (identifier? head)
+             (let (sym (stx-e head))
+               (cond
+                ((memq sym '(%#define-runtime %#define-syntax %#define-alias
+                             %#begin-syntax %#declare %#extern))
+                 (lp rest))
+                ((eq? sym '%#begin)
+                 (and (ssi-declarative-syntax-body? (syntax->list (stx-cdr hd)))
+                      (lp rest)))
+                (else #f)))
+             #f))
+         #f))
+      (else #t))))
+
 (def (core-expand-begin-syntax% stx)
   (def pending-types [])
   (def (expand-special hd K rest r)
@@ -94,23 +133,52 @@ namespace: gx
             (let (expr (core-expand-expression hd))
               (lp rest (cons expr body) (cons expr ebody))))))
         (else
-         (values body
-                 (eval-syntax*
-                  (core-quote-syntax
-                   (core-cons '%#begin ebody)
-                   (stx-source stx))))))))
+         (let (sbox (current-ssi-deferred-syntax))
+           (if (and sbox
+                    (not (&deferred-syntax-box-loaded? sbox))
+                    (ssi-declarative-syntax-body? ebody))
+             (values body #!void)
+             (begin
+               (when sbox (force-deferred-syntax-box! sbox))
+               (values body
+                       (eval-syntax*
+                        (core-quote-syntax
+                         (core-cons '%#begin ebody)
+                         (stx-source stx)))))))))))
 
-  (parameterize ((current-expander-phi (fx1+ (current-expander-phi))))
-    (let (rbody (core-expand-block stx expand-special #f
-                   (lambda (expr)
-                     (if (null? pending-types) (core-expand-expression expr) expr))))
-      (core-bind-pending-types! pending-types)
-      (let-values (((expanded-body value) (eval-body rbody)))
-        (core-quote-syntax
-         (if (module-context? (current-expander-context))
-           (core-cons '%#begin-syntax expanded-body)
-           [(core-quote-syntax '%#quote) value])
-         (stx-source stx))))))
+  (let ((mod (and (or (current-ssi-deferred-types) (current-ssi-deferred-syntax))
+                  (ssi-deferred-load-module-name stx))))
+    (cond
+     ((and mod (current-ssi-deferred-types) (ssi-types-section-name? mod))
+      (let (bx (current-ssi-deferred-types))
+        (set-box! bx (cons mod (unbox bx))))
+      (core-quote-syntax '(%#begin-syntax) (stx-source stx)))
+     ((and mod (current-ssi-deferred-syntax) (not (ssi-types-section-name? mod)))
+      (let* ((sbox (current-ssi-deferred-syntax))
+             (entry [mod
+                     (current-expander-context)
+                     (fx1+ (current-expander-phi))
+                     (current-expander-path)]))
+        (unless (ormap (lambda (e) (equal? (car e) mod))
+                       (&deferred-syntax-box-mods sbox))
+          (set! (&deferred-syntax-box-mods sbox)
+            (cons entry (&deferred-syntax-box-mods sbox)))
+          (set! (&deferred-syntax-box-loaded? sbox) #f)))
+      (core-quote-syntax '(%#begin-syntax) (stx-source stx)))
+     (else
+      (let (local-deferred-types (and (current-ssi-deferred-types) (box [])))
+        (parameterize ((current-expander-phi (fx1+ (current-expander-phi)))
+                       (current-ssi-deferred-types local-deferred-types))
+          (let (rbody (core-expand-block stx expand-special #f
+                         (lambda (expr)
+                           (if (null? pending-types) (core-expand-expression expr) expr))))
+            (core-install-pending-types! pending-types local-deferred-types)
+            (let-values (((expanded-body value) (eval-body rbody)))
+              (core-quote-syntax
+               (if (module-context? (current-expander-context))
+                 (core-cons '%#begin-syntax expanded-body)
+                 [(core-quote-syntax '%#quote) value])
+               (stx-source stx))))))))))
 
 ;; (%#begin-foreign foreign-top ...)
 (def (core-expand-begin-foreign% stx)
@@ -342,9 +410,68 @@ namespace: gx
           (core-bind-runtime-properties! (car entry) (cdr entry))))
       entries)))
 
+;; Install pending type properties either lazily (when loading compiled .ssi
+;; ~types sections) or eagerly.
+(def (core-install-pending-types! pending deferred-types-box)
+  (let (mods (and deferred-types-box (unbox deferred-types-box)))
+    (cond
+     ((and (not (null? pending)) mods (not (null? mods)))
+      (let ((type-binds [])
+            (saved-props [])
+            (seen-type (make-hash-table-eq))
+            (seen-prop (make-hash-table-eq))
+            (box (make-deferred-type-box
+                   mods
+                   pending
+                   (current-expander-context)
+                   (current-expander-phi)
+                   (current-expander-marks)
+                   (current-expander-path)
+                   (current-ssi-deferred-syntax)
+                   core-bind-pending-types!
+                   []
+                   []
+                   #f)))
+        (for-each
+          (lambda (entry)
+            (let ((b (car entry))
+                  (k (stx-e (cadr entry))))
+              (if (eq? k type:)
+                (unless (hash-key? seen-type b)
+                  (hash-put! seen-type b #t)
+                  (set! type-binds (cons b type-binds))
+                  (&runtime-binding-raw-type-set! b box))
+                (unless (hash-key? seen-prop b)
+                  (hash-put! seen-prop b #t)
+                  (set! saved-props (cons (cons b (&binding-raw-properties b)) saved-props))
+                  (&binding-raw-properties-set! b box)))))
+          pending)
+        (set! (&deferred-type-box-type-binds box) type-binds)
+        (set! (&deferred-type-box-saved-props box) saved-props)))
+     (else
+      (when (and mods (not (null? mods)))
+        (parameterize ((current-expander-phi (fx1+ (current-expander-phi)))
+                       (current-ssi-deferred-syntax #f)
+                       (current-ssi-deferred-types #f))
+          (for-each load-module (reverse mods))))
+      (unless (null? pending)
+        (core-bind-pending-types! pending))))))
+
 (def (core-bind-runtime-properties! bind props (interface? #f))
   (def (eval-prop prop)
-    (eval-expression+1 prop))
+    (core-syntax-case prop (%#quote %#quote-syntax)
+      ((%#quote d)
+       (stx-e d))
+      ((%#quote-syntax s)
+       (core-quote-syntax s))
+      (else
+       (let (e (stx-e prop))
+         (if (or (boolean? e) (number? e) (string? e) (char? e) (keyword? e))
+           e
+           (begin
+             (alet (sbox (current-ssi-deferred-syntax))
+               (force-deferred-syntax-box! sbox))
+             (eval-expression+1 prop)))))))
 
   (let loop ((rest props) (props []))
     (core-syntax-case rest ()
@@ -382,13 +509,33 @@ namespace: gx
   (core-syntax-case stx ()
     ((_ id expr)
      (identifier? id)
-     (let-values (((e-stx e) (core-expand-expression+1 expr)))
-       (core-bind-syntax! id e)
-       (core-quote-syntax
-        [(core-quote-syntax '%#define-syntax)
-         (core-quote-syntax id)
-         e-stx]
-        (stx-source stx))))))
+     (let (sbox (current-ssi-deferred-syntax))
+       (if (and sbox
+                (not (&deferred-syntax-box-loaded? sbox))
+                (identifier? expr)
+                (core-extern-symbol? (stx-e expr)))
+         (let ((e-stx (core-quote-syntax
+                       [(core-quote-syntax '%#ref)
+                        (core-quote-syntax expr)]
+                       (stx-source expr)))
+               (val (make-deferred-syntax-value sbox (stx-e expr)
+                                                (current-expander-context)
+                                                (current-expander-phi))))
+           (core-bind-syntax! id val)
+           (core-quote-syntax
+            [(core-quote-syntax '%#define-syntax)
+             (core-quote-syntax id)
+             e-stx]
+            (stx-source stx)))
+         (begin
+           (when sbox (force-deferred-syntax-box! sbox))
+           (let-values (((e-stx e) (core-expand-expression+1 expr)))
+             (core-bind-syntax! id e)
+             (core-quote-syntax
+              [(core-quote-syntax '%#define-syntax)
+               (core-quote-syntax id)
+               e-stx]
+              (stx-source stx)))))))))
 
 ;; (%#define-alias id id)
 (def (core-expand-define-alias% stx)
@@ -820,6 +967,8 @@ namespace: gx
          (bind (resolve-identifier (or sealed ref) phi)))
     (cond
      ((runtime-binding? bind)
+      (when (and (fx> phi 0) (module-binding? bind))
+        (force-deferred-module-syntax! (&module-binding-context bind)))
       (&syntax-quote-binding-set! ref (if (fxzero? phi) bind (cons phi bind)))
       ref)
      ((not bind)
@@ -877,7 +1026,7 @@ namespace: gx
                         (ctx (current-expander-context)))
   (bind-identifier! id
                     (let ((key (core-identifier-key id))
-                          (e (if (or (expander? e) (expander-context? e)) e
+                          (e (if (or (expander? e) (expander-context? e) (deferred-syntax-value? e)) e
                                  (make-user-expander e ctx phi))))
                       (make-syntax-binding (make-binding-id key #t phi ctx) key phi e))
                     rebind? phi ctx))
