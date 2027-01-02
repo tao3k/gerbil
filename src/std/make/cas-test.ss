@@ -3138,4 +3138,79 @@
                                                            '() '(fsni/ffihelper) '() '())))
                            (check (string? k-ffi-A) => #t)
                            (check (string? k-ffi-B) => #t)
-                           (check (not (string=? k-ffi-A k-ffi-B)) => #t))))))))))))
+                           (check (not (string=? k-ffi-A k-ffi-B)) => #t))))
+
+                     ;; 45. Scoped `cas-projection-clean-modules!` for `make-clean`:
+                     ;;     Cleaning a partial buildspec removes ONLY targeted modules
+                     ;;     (including CAS-tracked `.ssib` / `.ldd`), while preserving
+                     ;;     extant sibling modules and their worktree GC roots.
+                     (let* ((cl-store  (open-cas-store (path-expand "cas-scoped-clean" root)))
+                            (cl-src    (path-expand "sc-src" root))
+                            (cl-lib    (path-expand "sc-lib" root))
+                            (cl-pkg    (path-expand "scpkg" cl-lib))
+                            (cl-static (path-expand "static" cl-lib))
+                            (a-ss      (path-expand "alpha.ss" cl-src))
+                            (b-ss      (path-expand "beta.ss" cl-src))
+                            (c-ss      (path-expand "sub/gamma.ss" cl-src))
+                            (a-ssi     (path-expand "alpha.ssi" cl-pkg))
+                            (a-ssib    (path-expand "alpha.ssib" cl-pkg))
+                            (a-ldd     (path-expand "scpkg__alpha.ldd" cl-static))
+                            (b-ssi     (path-expand "beta.ssi" cl-pkg))
+                            (b-o1      (path-expand "beta~0.o1" cl-pkg))
+                            (c-ssi     (path-expand "sub/gamma.ssi" cl-pkg))
+                            (ak-a      (make-string 64 #\a))
+                            (ak-b      (make-string 64 #\b))
+                            (ak-c      (make-string 64 #\c)))
+                       (for-each create-directory* [cl-src (path-expand "sub" cl-src)
+                                                    cl-pkg (path-expand "sub" cl-pkg) cl-static])
+                       (write-file-string a-ss "(export a)\n(def a 1)\n")
+                       (write-file-string b-ss "(export b)\n(def b 2)\n")
+                       (write-file-string c-ss "(export c)\n(def c 3)\n")
+                       (write-file-string a-ssi "alpha ssi")
+                       (write-file-string a-ssib "alpha ssib")
+                       (write-file-string a-ldd "alpha ldd")
+                       (write-file-string b-ssi "beta ssi")
+                       (write-file-string b-o1 "beta o1")
+                       (write-file-string c-ssi "gamma ssi")
+                       (cas-projection-record-module! cl-lib "scpkg" 'scpkg/alpha ak-a
+                                                      srcdir: cl-src srcpath: a-ss
+                                                      expected-rels: '("scpkg/alpha.ssi" "scpkg/alpha.ssib"
+                                                                       "static/scpkg__alpha.ldd"))
+                       (cas-projection-record-module! cl-lib "scpkg" 'scpkg/beta ak-b
+                                                      srcdir: cl-src srcpath: b-ss
+                                                      expected-rels: '("scpkg/beta.ssi" "scpkg/beta~0.o1"))
+                       ;; Module with custom package ID recorded under same `pkg-prefix`, matched by rel-src/ssi:
+                       (cas-projection-record-module! cl-lib "scpkg" 'custom/gamma ak-c
+                                                      srcdir: cl-src srcpath: c-ss
+                                                      expected-rels: '("scpkg/sub/gamma.ssi"))
+                       ;; Empty clean is a strict no-op:
+                       (check (cas-projection-clean-modules! cl-store cl-lib "scpkg" '() srcdir: cl-src) => 0)
+                       (check (file-exists? a-ssi) => #t)
+                       (check (file-exists? b-ssi) => #t)
+                       (check (file-exists? c-ssi) => #t)
+                       ;; Partial clean of `alpha` removes alpha's outputs (incl. `.ssib` / `.ldd`) ONLY:
+                       (check (cas-projection-clean-modules!
+                               cl-store cl-lib "scpkg"
+                               [(vector 'scpkg/alpha a-ss a-ssi)]
+                               srcdir: cl-src)
+                              => 1)
+                       (check (file-exists? a-ssi) => #f)
+                       (check (file-exists? a-ssib) => #f)
+                       (check (file-exists? a-ldd) => #f)
+                       (check (file-exists? b-ssi) => #t)
+                       (check (file-exists? b-o1) => #t)
+                       (check (file-exists? c-ssi) => #t)
+                       ;; Worktree root still pins surviving siblings `ak-b` and `ak-c`, not `ak-a`:
+                       (let ((root-datum (call-with-input-file (cas-worktree-root-path cl-store cl-lib) read)))
+                         (check (member ak-a (cadr (memq action-keys: (cdr root-datum)))) => #f)
+                         (check (and (member ak-b (cadr (memq action-keys: (cdr root-datum)))) #t) => #t)
+                         (check (and (member ak-c (cadr (memq action-keys: (cdr root-datum)))) #t) => #t))
+                       ;; Partial clean of `sub/gamma` matches via rel-src / ssi even if derived mod-id differs:
+                       (check (cas-projection-clean-modules!
+                               cl-store cl-lib "scpkg"
+                               [(vector 'scpkg/sub/gamma c-ss c-ssi)]
+                               srcdir: cl-src)
+                              => 1)
+                       (check (file-exists? c-ssi) => #f)
+                       (check (file-exists? b-ssi) => #t)
+                       (check (file-exists? b-o1) => #t))))))))))

@@ -20,6 +20,7 @@
   cas-with-projection-session
   cas-projection-record-module!
   cas-projection-reconcile-buildspec!
+  cas-projection-clean-modules!
   cas-projection-stats)
 
 (def +cas-projection-filename+ ".make/cas-projection.sexp")
@@ -1349,6 +1350,112 @@
                       (hash-put! sess.tables (: nlib :string) outer)
                       (hash-remove! sess.dirty-mods (: nlib :string)))))))))))
     (unless noop-skip?
+      (cas-register-worktree-roots! store libdir (projection-file-path libdir)
+                                    all-action-keys all-blob-digests)
+      (cas-stat-cache-flush! store))
+    (: pruned-mods :fixnum)))
+
+;; Scoped clean for `make-clean`: unlink tracked projection outputs and remove
+;; ledger rows ONLY for modules targeted by `cleaned-entries`, preserving any
+;; extant sibling modules sharing the same `(libdir, pkg-prefix)` and keeping
+;; surviving siblings pinned in worktree GC roots.
+(def (cas-projection-clean-modules! (store           : CasStore)
+                                    (libdir          : :string)
+                                    (pkg-prefix      :? :string)
+                                    (cleaned-entries : List)
+                                    srcdir: (srcdir :? :string := #f))
+  => :fixnum
+  (let ((pk                (or pkg-prefix "__root__"))
+        (clean-mids        (make-hash-table-eq))
+        (clean-rel-srcs    (make-hash-table))
+        (clean-rel-outputs (make-hash-table))
+        (pruned-mods       0)
+        (all-action-keys   '())
+        (all-blob-digests  '())
+        (wrote?            #f)
+        (raw-sess          (current-projection-session)))
+    (for-each
+      (lambda (entry)
+        (cond
+         ((and (vector? entry) (fx>= (vector-length entry) 3))
+          (let* ((mid     (: (vector-ref entry 0) :symbol))
+                 (sp      (vector-ref entry 1))
+                 (ssi     (vector-ref entry 2))
+                 (rel-src (and srcdir (string? sp) (not (string-empty? sp))
+                               (relativize-under sp srcdir)))
+                 (rel-ssi (and (string? ssi) (not (string-empty? ssi))
+                               (relativize-under ssi libdir))))
+            (hash-put! clean-mids mid #t)
+            (when rel-src (hash-put! clean-rel-srcs rel-src #t))
+            (when rel-ssi (hash-put! clean-rel-outputs rel-ssi #t))))
+         ((pair? entry)
+          (let* ((mid     (: (car entry) :symbol))
+                 (sp      (cdr entry))
+                 (rel-src (and srcdir (string? sp) (not (string-empty? sp))
+                               (relativize-under sp srcdir))))
+            (hash-put! clean-mids mid #t)
+            (when rel-src (hash-put! clean-rel-srcs rel-src #t))))
+         ((symbol? entry)
+          (hash-put! clean-mids entry #t))))
+      cleaned-entries)
+    (with-projection-lock libdir
+      (lambda ()
+        (let* ((nlib   (and (ProjectionSession? raw-sess) (session-norm-libdir libdir)))
+               (deltas (and (ProjectionSession? raw-sess)
+                            (using (sess raw-sess :- ProjectionSession)
+                              (with-lock sess.mx (lambda () (hash-get sess.dirty-mods (: nlib :string)))))))
+               (had-deltas? (and (hash-table? deltas) (fx> (hash-length deltas) 0)))
+               (pf     (projection-file-path libdir)))
+          (when (or had-deltas? (file-exists? pf))
+            (let* ((outer (let (tbl (read-projection-table libdir))
+                            (when had-deltas?
+                              (merge-session-deltas! tbl (: deltas HashTable)))
+                            tbl))
+                   (mtbl  (hash-get outer pk)))
+              (when (hash-table? mtbl)
+                (for-each
+                  (lambda (recorded-mid)
+                    (let* ((row     (hash-get mtbl recorded-mid))
+                           (rel-src (if row (: (cadr row) :string) ""))
+                           (rels    (if row (: (caddr row) List) '()))
+                           (match?
+                            (or (hash-key? clean-mids recorded-mid)
+                                (and (not (string-empty? rel-src))
+                                     (hash-key? clean-rel-srcs rel-src))
+                                (and (fx> (hash-length clean-rel-outputs) 0)
+                                     (ormap (lambda (r) (hash-key? clean-rel-outputs r))
+                                            rels)))))
+                      (when match?
+                        (for-each (lambda (r) (unlink-relpath! libdir (: r :string))) rels)
+                        (hash-remove! mtbl recorded-mid)
+                        (set! pruned-mods (fx1+ pruned-mods))
+                        (atomic-fxbox-fetch-add! +pruned-modules-box+ 1 'relaxed))))
+                  (hash-keys mtbl)))
+              (when (or had-deltas? (fx> pruned-mods 0))
+                (hash-for-each
+                  (lambda (_pk tbl)
+                    (hash-for-each
+                      (lambda (_mid row)
+                        (let ((akey (car row))
+                              (rels (: (caddr row) List)))
+                          (when (and (string? akey) (cas-valid-hex-key? akey))
+                            (set! all-action-keys (cons akey all-action-keys)))
+                          (for-each
+                            (lambda (rel)
+                              (let (d (cas-file-sha256-memo (path-expand (: rel :string) libdir) store))
+                                (when d (set! all-blob-digests (cons d all-blob-digests)))))
+                            rels)))
+                      tbl))
+                  outer)
+                (write-projection-table-atomic! libdir outer)
+                (set! wrote? #t)
+                (when (ProjectionSession? raw-sess)
+                  (using (sess raw-sess :- ProjectionSession)
+                    (with-lock sess.mx
+                      (lambda ()
+                        (hash-put! sess.tables (: nlib :string) outer)
+                        (hash-remove! sess.dirty-mods (: nlib :string))))))))))))
+    (when wrote?
       (cas-register-worktree-roots! store libdir (projection-file-path libdir)
                                     all-action-keys all-blob-digests)
       (cas-stat-cache-flush! store))

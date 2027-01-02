@@ -401,7 +401,8 @@ TODO:
                                       (__make-cas-runtime-proc 'std/make/cas/store#cas-call-with-build-lock)
                                       (__make-cas-runtime-proc 'std/make/cas/store#cas-physical-memory)
                                       (__make-cas-runtime-proc 'std/make/cas#cas-current-mir-env)
-                                      (__make-cas-runtime-proc 'std/make/cas/stat-index#call-with-cas-stat-memo)))
+                                      (__make-cas-runtime-proc 'std/make/cas/stat-index#call-with-cas-stat-memo)
+                                      (__make-cas-runtime-proc 'std/make/cas#cas-make-clean-workspace!)))
                       (set! +make-cas-ops+ ops)
                       ops))))))))))))
 
@@ -2325,13 +2326,25 @@ exec \"$@\" \"$dir/lock\" /bin/sh -c 'echo locked; IFS= read -r line || :'"
           (displayln "... remove " f)
           (delete-file-or-directory f #t)))
       (let (cas-ops (__resolve-make-cas-ops))
-        (when cas-ops
-          ((vector-ref cas-ops 2)
-           (path-expand (settings-libdir settings))
-           (settings-prefix settings)
-           '()
-           (path-expand (settings-srcdir settings))
-           #t))))
+        (when (and cas-ops (fx>= (vector-length cas-ops) 15))
+          (let (cleaned-entries
+                (filter-map
+                 (lambda (spec)
+                   (and (eq? (spec-type spec) gxc:)
+                        (let* ((mod (: (if (string? spec) spec (cadr spec)) :string))
+                               (mid (string->symbol
+                                     (prefix/ (settings-prefix settings)
+                                              (path-strip-extension mod))))
+                               (src (path-expand (spec-file spec settings)))
+                               (ssi (path-expand (library-path mod ".ssi" settings))))
+                          (vector mid src ssi))))
+                 buildspec))
+            (when (pair? cleaned-entries)
+              ((vector-ref cas-ops 14)
+               (path-expand (settings-libdir settings))
+               (settings-prefix settings)
+               cleaned-entries
+               (path-expand (settings-srcdir settings))))))))
     (settings-lock-timeout settings)))
 
 

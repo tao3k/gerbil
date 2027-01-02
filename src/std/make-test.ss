@@ -1619,7 +1619,9 @@ END
     (test-case "parallel syntactic discovery with mixed fallback and early gxc-pool teardown"
       (test-parallel-syntactic-discovery-and-pool-teardown))
     (test-case "force: #t bypasses discovery, Stage-0, and native .o1 CAS"
-      (test-force-bypasses-cas))))
+      (test-force-bypasses-cas))
+    (test-case "partial make-clean preserves sibling modules under CAS"
+      (test-partial-make-clean-preserves-siblings-under-cas))))
 
 (def (test-force-bypasses-cas)
   (call-with-temporary-directory "gerbil-make-force-cas-"
@@ -1674,6 +1676,65 @@ END
          (check (cadr (memq hits: (store-stats-fn st))) => before-hits)
          (check (compiled-answer libdir (make-symbol ":" prefix "/m")) => 77)
          (check (file-exists? (path-expand "app" bindir)) => #t))
+       (finally
+        (if saved-dir (setenv "GERBIL_CAS_DIR" saved-dir) (setenv "GERBIL_CAS_DIR"))
+        (if saved-cas (setenv "GERBIL_CAS" saved-cas) (setenv "GERBIL_CAS"))
+        (set-load-path! saved-lp))))))
+
+(def (test-partial-make-clean-preserves-siblings-under-cas)
+  (call-with-temporary-directory "gerbil-make-partial-clean-cas-"
+    (lambda (directory)
+      (def srcdir (path-expand "src" directory))
+      (def libdir (path-expand "lib" directory))
+      (def bindir (path-expand "bin" directory))
+      (def casdir (path-expand "cas" directory))
+      (def prefix (path-strip-directory directory))
+      (def saved-dir (getenv "GERBIL_CAS_DIR" #f))
+      (def saved-cas (getenv "GERBIL_CAS" #f))
+      (def saved-lp  (load-path))
+      (create-directory* srcdir)
+      (try
+       (setenv "GERBIL_CAS_DIR" casdir)
+       (setenv "GERBIL_CAS" "on")
+       (set-load-path! (cons srcdir (cons libdir saved-lp)))
+       (call-with-output-file (path-expand "gerbil.pkg" srcdir)
+         (cut write [package: (make-symbol prefix) prelude: ':gerbil/base] <>))
+       (write-file-string (path-expand "alpha.ss" srcdir)
+         "(export alpha-val)\n(def alpha-val 11)\n")
+       (write-file-string (path-expand "beta.ss" srcdir)
+         "(export beta-val)\n(def beta-val 22)\n")
+       (with-output-to-string
+         (lambda ()
+           (make '("alpha") srcdir: srcdir libdir: libdir bindir: bindir processes: #f)
+           (make '("beta") srcdir: srcdir libdir: libdir bindir: bindir processes: #f)))
+       (let ((alpha-ssi (path-expand (string-append prefix "/alpha.ssi") libdir))
+             (alpha-o1  (path-expand (string-append prefix "/alpha~0.o1") libdir))
+             (beta-ssi  (path-expand (string-append prefix "/beta.ssi") libdir))
+             (beta-o1   (path-expand (string-append prefix "/beta~0.o1") libdir)))
+         (check (file-exists? alpha-ssi) => #t)
+         (check (file-exists? alpha-o1) => #t)
+         (check (file-exists? beta-ssi) => #t)
+         (check (file-exists? beta-o1) => #t)
+         ;; Partial make-clean of `alpha` MUST delete ONLY alpha and preserve `beta`!
+         (with-output-to-string
+           (lambda ()
+             (make-clean '("alpha") srcdir: srcdir libdir: libdir bindir: bindir)))
+         (check (file-exists? alpha-ssi) => #f)
+         (check (file-exists? alpha-o1) => #f)
+         (check (file-exists? beta-ssi) => #t)
+         (check (file-exists? beta-o1) => #t)
+         ;; Empty make-clean MUST NOT touch `beta`!
+         (with-output-to-string
+           (lambda ()
+             (make-clean '() srcdir: srcdir libdir: libdir bindir: bindir)))
+         (check (file-exists? beta-ssi) => #t)
+         (check (file-exists? beta-o1) => #t)
+         ;; Cleaning `beta` removes `beta` cleanly:
+         (with-output-to-string
+           (lambda ()
+             (make-clean '("beta") srcdir: srcdir libdir: libdir bindir: bindir)))
+         (check (file-exists? beta-ssi) => #f)
+         (check (file-exists? beta-o1) => #f))
        (finally
         (if saved-dir (setenv "GERBIL_CAS_DIR" saved-dir) (setenv "GERBIL_CAS_DIR"))
         (if saved-cas (setenv "GERBIL_CAS" saved-cas) (setenv "GERBIL_CAS"))

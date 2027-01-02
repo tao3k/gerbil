@@ -27,6 +27,7 @@
   cas-make-stage0-try-hit!
   cas-make-stage0-record!
   cas-make-reconcile-workspace!
+  cas-make-clean-workspace!
   cas-make-module-deps-lookup
   cas-make-module-deps-store!
   cas-with-build-lease
@@ -280,6 +281,19 @@
                                                  srcdir: srcdir
                                                  authoritative-clean?: authoritative-clean?
                                                  clean-noop?: clean-noop?))))
+      :fixnum))
+
+(def (cas-make-clean-workspace! (libdir          : :string)
+                                (pkg-prefix      :? :string)
+                                (cleaned-entries : List)
+                                (srcdir          :? :string := #f))
+  => :fixnum
+  (:- (with-cas-fail-open 'cas-make-clean-workspace! #f
+        (lambda (_) 0)
+        (lambda ()
+          (let (store (open-cas-store))
+            (cas-projection-clean-modules! store libdir pkg-prefix cleaned-entries
+                                           srcdir: srcdir))))
       :fixnum))
 
 ;; Recursively collect statically included files from a Gerbil source file using
