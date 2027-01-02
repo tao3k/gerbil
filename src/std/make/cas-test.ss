@@ -103,7 +103,7 @@
                                  (cas-sha256-hex-string (string-append raw-tc.abi-key ":" cc-name))
                                  raw-tc.gsc-path raw-tc.gambuild-path
                                  fake-inc raw-tc.gambit-libdir
-                                 cc-name expected-mode raw-tc.cc-major raw-tc.cc-version
+                                 cc-name expected-mode raw-tc.cc-major raw-tc.cc-version #t
                                  #f #f
                                  '("-fPIC") '("-fPIC") '() '("-O1")
                                  '() '("-D___DYNAMIC") '() '()
@@ -1044,7 +1044,7 @@
              (let ((clang-tc (CasToolchain
                               raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
                               raw-tc.gambit-incdir raw-tc.gambit-libdir
-                              "clang" 'clang 19 "clang 19" #f #f
+                              "clang" 'clang 19 "clang 19" #t #f #f
                               '("-fPIC") '("-fPIC") '() '("-O1")
                               '() '("-D___DYNAMIC") '() '()
                               #t #t 'include-pch "clang -r -nostdlib" #f #t
@@ -1052,7 +1052,7 @@
                    (noshard-tc (CasToolchain
                                 raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
                                 raw-tc.gambit-incdir raw-tc.gambit-libdir
-                                "clang" 'clang 19 "clang 19" #f #f
+                                "clang" 'clang 19 "clang 19" #t #f #f
                                 '("-fPIC") '("-fPIC") '() '("-O1")
                                 '() '("-D___DYNAMIC") '() '()
                                 #t #t 'include-pch #f #f #t
@@ -1060,7 +1060,7 @@
                    (c2m-tc (CasToolchain
                             raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
                             raw-tc.gambit-incdir raw-tc.gambit-libdir
-                            "/opt/mir/bin/c2m" 'c2mir 1 "c2m 1.0" #f #f
+                            "/opt/mir/bin/c2m" 'c2mir 1 "c2m 1.0" #f #f #f
                             '() '() '() '("-O1")
                             '() '() '() '()
                             #f #f #f "clang -r -nostdlib" #f #f
@@ -1093,7 +1093,7 @@
                  (let ((mir-ready-tc (CasToolchain
                                       raw-tc.abi-key raw-tc.gsc-path raw-tc.gambuild-path
                                       raw-tc.gambit-incdir raw-tc.gambit-libdir
-                                      "clang" 'clang 19 "clang 19" #f #f
+                                      "clang" 'clang 19 "clang 19" #t #f #f
                                       '() '() '() '("-O1") '() '() '() '()
                                       #t #t 'include-pch #f #f #t
                                       #t 'dyn fake-libmir "deadbeef")))
@@ -1670,24 +1670,33 @@
                        (check v1 => v2)
                        (cas-reset-toolchain-cache!)
                        (check (cas-toolchain-prebuilt-pch-valid? (cas-current-toolchain) "-dyn") => v1))
-                     ;; 13b. Unsharded 'fast track routes `-c` through fallback-run, skips redundant shard write
+                     ;; 13b. Unsharded 'fast track (without GAMBIT_NATIVE_OBJ) routes `-c` through fallback-run
                      (write-file-string scm1 "(define direct-fast-val 99)\n")
-                     (let* ((s0 (cas-shard-stats))
-                            (r1 (cas-compile-dynamic-o1-cached!
-                                 store scm1 o1-1 "direct_mod" "direct_mod.o1" '() '()
-                                 track: 'fast fallback-run: spy-run))
-                            (s1 (cas-shard-stats))
-                            (r2 (cas-compile-dynamic-o1-cached!
-                                 store scm1 o1-1 "direct_mod" "direct_mod.o1" '() '()
-                                 track: 'fast fallback-run: spy-run)))
-                       (check r1 => 'direct-built)
-                       (check r2 => 'whole-hit)
-                       (check c-calls => 1)
-                       (check (- (pgetq shard-misses: s1) (pgetq shard-misses: s0)) => 0)
-                       (check (file-exists? o1-1) => #t)
-                       (let (out (run-process [gxi-bin "-e" (object->string `(load ,o1-1))
-                                               "-e" "(write direct-fast-val)"]))
-                         (check out => "99")))
+                     (let (saved-no (getenv "GAMBIT_NATIVE_OBJ" #f))
+                       (unwind-protect
+                         (begin
+                           (setenv "GAMBIT_NATIVE_OBJ" "0")
+                           (cas-reset-toolchain-cache!)
+                           (let* ((s0 (cas-shard-stats))
+                                  (r1 (cas-compile-dynamic-o1-cached!
+                                       store scm1 o1-1 "direct_mod" "direct_mod.o1" '() '()
+                                       track: 'fast fallback-run: spy-run))
+                                  (s1 (cas-shard-stats))
+                                  (r2 (cas-compile-dynamic-o1-cached!
+                                       store scm1 o1-1 "direct_mod" "direct_mod.o1" '() '()
+                                       track: 'fast fallback-run: spy-run)))
+                             (check r1 => 'direct-built)
+                             (check r2 => 'whole-hit)
+                             (check c-calls => 1)
+                             (check (- (pgetq shard-misses: s1) (pgetq shard-misses: s0)) => 0)
+                             (check (file-exists? o1-1) => #t)
+                             (let (out (run-process [gxi-bin "-e" (object->string `(load ,o1-1))
+                                                     "-e" "(write direct-fast-val)"]))
+                               (check out => "99"))))
+                         (if saved-no
+                           (setenv "GAMBIT_NATIVE_OBJ" saved-no)
+                           (setenv "GAMBIT_NATIVE_OBJ"))
+                         (cas-reset-toolchain-cache!)))
                      ;; 13c. Single-step FFI `.c -> .o1` captures `-MD -MF` header deps and invalidates on edit
                      (write-file-string hdr "#define DIRECT_FFI_VAL 71\n")
                      (write-file-string scm2
@@ -2602,7 +2611,7 @@
                                       pch-inc
                                       (CasToolchain-gambit-libdir base-tc)
                                       (CasToolchain-cc base-tc)
-                                      'clang 19 "clang 19"
+                                      'clang 19 "clang 19" #t
                                       #f #f '() '() '() '() '() '() '() '()
                                       #f #t 'include-pch #f #f #f #f #f #f #f)))
                        (create-directory* pch-sub)
@@ -3000,4 +3009,67 @@
                                (check (cas-entry-bytes gc2-store (car (CasManifest-outputs lm)) verify?: #t)
                                       => big-o1)))
                            (when (file-exists? os-lease)
-                             (with-catch void (lambda () (delete-file os-lease))))))))))))))
+                             (with-catch void (lambda () (delete-file os-lease))))))
+
+                     ;; 43. CC-matching gambuild-C preserves fast path & GAMBIT_NATIVE_OBJ=1 routes
+                     ;;     both dynamic .o1 (prod + fast tracks) and static .o directly through gsc:
+                     (let* ((no-store (open-cas-store (path-expand "cas-native-obj" root)))
+                            (no-dir   (path-expand "native-obj-work" root))
+                            (no-scm   (path-expand "nat_mod.scm" no-dir))
+                            (no-o1    (path-expand "nat_mod.o1" no-dir))
+                            (no-c     (path-expand "nat_static.c" no-dir))
+                            (no-o     (path-expand "nat_static.o" no-dir))
+                            (fake-cc  (path-expand "fake-other-cc" no-dir))
+                            (gxi-bin  (path-expand "~~bin/gxi"))
+                            (saved-no (getenv "GAMBIT_NATIVE_OBJ" #f))
+                            (saved-cc (getenv "CC" #f))
+                            (saved-gg (getenv "GERBIL_GCC" #f)))
+                       (create-directory* no-dir)
+                       (write-file-string no-scm "(define (nat-add x) (+ x 41))\n")
+                       (write-file-string fake-cc "#!/bin/sh\necho 'fakecc 1.0'\n")
+                       (run-process ["chmod" "+x" fake-cc] coprocess: void)
+                       (unwind-protect
+                         (begin
+                           ;; Same CC as gambuild-C -> gambuild-cc-matches? stays #t!
+                           (setenv "CC")
+                           (setenv "GERBIL_GCC")
+                           (let (base-cc (CasToolchain-cc (cas-detect-toolchain)))
+                             (setenv "CC" base-cc)
+                             (setenv "GERBIL_GCC" base-cc)
+                             (setenv "GAMBIT_NATIVE_OBJ" "1")
+                             (cas-reset-toolchain-cache!)
+                             (let (tc-match (cas-current-toolchain))
+                               (check (CasToolchain-gambuild-cc-matches? tc-match) => #t)
+                               (check (cas-toolchain-native-obj-enabled? tc-match) => #t))
+                             ;; Dynamic .o1 routes through gsc native path on BOTH 'prod and 'fast tracks
+                             (check (cas-compile-dynamic-o1-cached!
+                                     no-store no-scm no-o1 "nat_mod" "nat_mod.o1" '() '() track: 'fast)
+                                    => 'gsc-native-built)
+                             (check (cas-compile-dynamic-o1-cached!
+                                     no-store no-scm no-o1 "nat_mod" "nat_mod.o1" '() '() track: 'prod)
+                                    => 'whole-hit)
+                             (check (run-process [gxi-bin "-e" (object->string `(load ,no-o1))
+                                                  "-e" "(write (nat-add 1))"])
+                                    => "42")
+                             ;; Static module emits linker-info .c stub + native .o in one shot and caches!
+                             (let (hits0 (cadr (memq whole-hits: (cas-shard-stats))))
+                               (check (cas-compile-static-module-cached!
+                                       no-store no-scm no-c no-o "nat_static" '() '())
+                                      => #t)
+                               (check (file-exists? no-c) => #t)
+                               (check (file-exists? no-o) => #t)
+                               (check (cas-compile-static-module-cached!
+                                       no-store no-scm no-c no-o "nat_static" '() '())
+                                      => #t)
+                               (check (> (cadr (memq whole-hits: (cas-shard-stats))) hits0) => #t))
+                             ;; Distinct CC override -> fails closed (gambuild-cc-matches? = #f)!
+                             (setenv "CC" fake-cc)
+                             (setenv "GERBIL_GCC" fake-cc)
+                             (cas-reset-toolchain-cache!)
+                             (let (tc-diff (cas-current-toolchain))
+                               (check (CasToolchain-gambuild-cc-matches? tc-diff) => #f)
+                               (check (cas-toolchain-native-obj-enabled? tc-diff) => #f))))
+                         (if saved-no (setenv "GAMBIT_NATIVE_OBJ" saved-no) (setenv "GAMBIT_NATIVE_OBJ"))
+                         (if saved-cc (setenv "CC" saved-cc) (setenv "CC"))
+                         (if saved-gg (setenv "GERBIL_GCC" saved-gg) (setenv "GERBIL_GCC"))
+                         (cas-reset-toolchain-cache!)))))))))))

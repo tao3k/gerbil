@@ -1124,7 +1124,20 @@
                                   (not (gsc-opts-have-pkg-config? compile-opts))
                                   (memq tc.direct-mir-mode '(all dyn))
                                   #t))
-             (eff-track      (if direct-mir? 'mir track))
+             (native-obj-dyn?
+              (and (not direct-mir?)
+                   (cas-toolchain-native-obj-enabled? tc)
+                   (not ffi?)
+                   simple-cc?
+                   (not tc.pure-shard-cc)
+                   (not tc.pure-shard-cflags)
+                   (not (gsc-opts-have-pkg-config? compile-opts))
+                   (not (member "-host-shard-weight" compile-opts))
+                   #t))
+             (eff-track      (cond
+                              (direct-mir?     'mir)
+                              (native-obj-dyn? 'native)
+                              (else            track)))
              (ext-lib-digs   (cas-resolve-external-lib-digests store (append ld-prelude ld-opts)))
              (tc-epoch       (cas-toolchain-epoch (cas-store-root store) tc.abi-key))
              (refresh?       (cas-refresh-mode?))
@@ -1162,8 +1175,7 @@
                  (gambit-dyn-pch?
                   (and tc.two-stage-pch?
                        (not (cas-c2m-compiler? tc.cc tc.cc-family))
-                       (not (getenv "CC" #f))
-                       (not (getenv "GERBIL_GCC" #f))
+                       tc.gambuild-cc-matches?
                        (not (getenv "CORCXXFLAGS_GAMBUILD" #f))
                        (not (getenv "LDFLAGS_GAMBUILD" #f))
                        (let* ((dbg-g? (and (member "-g" cc-opts) #t))
@@ -1180,6 +1192,7 @@
                                       (not (gsc-opts-have-pkg-config? compile-opts))
                                       (not (member "-host-shard-weight" compile-opts))))
                  (can-direct?    (and (not direct-mir?)
+                                      (not native-obj-dyn?)
                                       (not gsc-fast-dyn?)
                                       (not (cas-c2m-compiler? tc.cc tc.cc-family))
                                       (not (gsc-opts-have-pkg-config? compile-opts))
@@ -1361,7 +1374,7 @@
                     ;; Direct-MIR (`try-mir-dyn?`) nor `##gambuild-try-direct-c-exec` degrades.
                     (let* ((tmp-o1      (path-expand o1-name work-dir))
                            (depfile     (and ffi? (path-expand (string-append stem ".d") work-dir)))
-                           (keep-fast?  (and (or direct-mir? gsc-fast-dyn?) (not ffi?)))
+                           (keep-fast?  (and (or direct-mir? native-obj-dyn? gsc-fast-dyn?) (not ffi?)))
                            (need-reloc? (and (not keep-fast?)
                                              (or ffi? (and (member "-g" cc-opts) #t))))
                            (reloc       (if need-reloc?
@@ -1432,7 +1445,10 @@
                         (cas-atomic-place-file! tmp-o1 o1-dest executable?: #t)
                         (when (string? o1-dig)
                           (cas-record-file-sha256! o1-dest (: o1-dig :string) store))
-                        (if (or direct-mir? gsc-fast-dyn?) 'gsc-fast-built 'fallback-built))))
+                        (cond
+                         (native-obj-dyn? 'gsc-native-built)
+                         ((or direct-mir? gsc-fast-dyn?) 'gsc-fast-built)
+                         (else 'fallback-built)))))
                   (when (file-exists? work-dir)
                     (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
                 :symbol))))))))
@@ -1503,98 +1519,193 @@
               (atomic-fxbox-fetch-add! +whole-misses-box+ 1 'relaxed)
               (create-directory* work-dir)
               (:- (unwind-protect
-                    (let ((tmp-c (path-expand (string-append ref ".c") work-dir))
-                          (tmp-o (path-expand (string-append ref ".o") work-dir)))
-                      (run-process [tc.gsc-path
-                                    (if (gerbil-runtime-smp?) ["-:p1"] []) ...
-                                    "-c" "-o" tmp-c
-                                    "-module-ref" ref "-linker-name" ref
-                                    gsc-c-opts ... scm-path]
-                                   stdin-redirection: #f
-                                   stdout-redirection: #f
-                                   stderr-redirection: #f
-                                   coprocess: void)
-                      (let* ((linker-info (or (cas-extract-c-linker-info tmp-c) "")))
-                        (let-values (((meta-cc _mldp _mld meta-pc?)
-                                      (cas-extract-c-meta-info linker-info tc)))
-                          (if meta-pc?
-                            #f
-                            (let* ((eff-ffi? (or ffi? (cc-opts-have-header-include? meta-cc)))
-                                   (tmp-mir  (string-append (path-strip-extension tmp-c) ".mir"))
-                                   (c2m-mir? (and (cas-c2m-compiler? tc.cc tc.cc-family)
-                                                  (file-exists? tmp-mir)))
-                                   (tmp-bmir (and c2m-mir? (string-append tmp-o ".mir.bmir")))
-                                   (eff-cc   (if c2m-mir?
-                                               (cons "-D___GAMBIT_DIRECT_MIR" norm-cc-opts)
-                                               norm-cc-opts))
-                                   (hdrs
-                                    (if c2m-mir?
-                                      ;; Overlap Direct-MIR `.mir -> .o.mir.bmir` with `.c -> .o`
-                                      ;; just like `gambuild-C` under `c2m`.
-                                      (let (res
-                                            (cas-parallel-map
-                                              (lambda (task)
-                                                (if (eq? task 'mir)
-                                                  (begin
-                                                    (run-process [tc.cc
-                                                                  (cas-track-opt-flags tc track) ...
-                                                                  "-c" "-o" (: tmp-bmir :string)
-                                                                  tmp-mir]
-                                                                 stdin-redirection: #f
-                                                                 stdout-redirection: #f
-                                                                 stderr-redirection: #f
-                                                                 coprocess: void)
-                                                    #f)
-                                                  (cas-compile-sharded-c-to-obj!
-                                                   store tc tmp-c tmp-o
-                                                   track: track
-                                                   ffi?: eff-ffi?
-                                                   extra-cc-opts: eff-cc
-                                                   orig-c-dir: (path-directory (path-expand scm-path))
-                                                   lease: lease)))
-                                              '(obj mir)))
-                                        (car res))
-                                      (cas-compile-sharded-c-to-obj!
-                                       store tc tmp-c tmp-o
-                                       track: track
-                                       ffi?: eff-ffi?
-                                       extra-cc-opts: eff-cc
-                                       orig-c-dir: (path-directory (path-expand scm-path))
-                                       lease: lease)))
-                                   (out-ns   (or (cas-file-mtime-ns tmp-o) 0))
-                                   (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
-                                                  (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
-                                                    (and (string? post-dig) (string=? scm-dig post-dig)))))
-                                   (outs-spec (if (and tmp-bmir (file-exists? tmp-bmir))
-                                                [(cons "mod.c" tmp-c)
-                                                 (cons "mod.o" tmp-o)
-                                                 (cons "mod.o.mir.bmir" tmp-bmir)]
-                                                [(cons "mod.c" tmp-c)
-                                                 (cons "mod.o" tmp-o)])))
-                              (when same-in?
-                                (if (not eff-ffi?)
-                                  (cas-publish-manifest! store base-k
-                                                         outs-spec
-                                                         meta: [kind: 'static-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
-                                                         lease: lease
-                                                         detect-drift?: refresh?)
-                                  (when (pair? hdrs)
-                                    (publish-two-level-ffi-manifest!
-                                     store base-k 'gerbil-static-ffi-mod hdrs out-ns
-                                     outs-spec
-                                     [kind: 'static-ffi-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
-                                     lease
-                                     detect-drift?: refresh?)))
-                                (cas-reset-toolchain-faults! store tc.abi-key))
-                              (with-out-lock
-                                (lambda ()
-                                  (cas-atomic-place-file! tmp-c c-dest executable?: #f)
-                                  (cas-atomic-place-file! tmp-o o-dest executable?: #f)
-                                  (if (and tmp-bmir (file-exists? tmp-bmir))
-                                    (cas-atomic-place-file! tmp-bmir bmir-dest executable?: #f)
-                                    (when (file-exists? bmir-dest)
-                                      (with-catch void (lambda () (delete-file bmir-dest)))))))
-                              #t)))))
+                    (let* ((tmp-c (path-expand (string-append ref ".c") work-dir))
+                           (tmp-o (path-expand (string-append ref ".o") work-dir))
+                           (native-obj-static?
+                            (and (cas-toolchain-native-obj-enabled? tc)
+                                 (not ffi?)
+                                 (or (null? norm-cc-opts) (equal? norm-cc-opts '("-g")))
+                                 (not tc.pure-shard-cc)
+                                 (not tc.pure-shard-cflags)
+                                 (not (member "-host-shard-weight" gsc-c-opts)))))
+                      (if native-obj-static?
+                        ;; Emit native `.o` and its minimal `___LINKER_INFO` `.c` stub in one `gsc`
+                        ;; pass; if embedded `(##meta-info ...)` introduces C headers/flags, fall
+                        ;; back to the two-level `-MD -MF` C-compile path below.
+                        (begin
+                          (run-process [tc.gsc-path
+                                        (if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                        "-obj" "-keep-temp" "-o" tmp-o
+                                        "-module-ref" ref "-linker-name" ref
+                                        gsc-c-opts ... scm-path]
+                                       stdin-redirection: #f
+                                       stdout-redirection: #f
+                                       stderr-redirection: #f
+                                       coprocess: void)
+                          (let* ((scm-c (path-expand
+                                         (string-append (path-strip-extension (path-strip-directory scm-path)) ".c")
+                                         work-dir))
+                                 (gen-c (cond
+                                         ((file-exists? tmp-c) tmp-c)
+                                         ((file-exists? scm-c) scm-c)
+                                         (else tmp-c)))
+                                 (linker-info (or (cas-extract-c-linker-info gen-c) "")))
+                            (let-values (((meta-cc _mldp _mld meta-pc?)
+                                          (cas-extract-c-meta-info linker-info tc)))
+                              (cond
+                               (meta-pc? #f)
+                               ((or (pair? meta-cc)
+                                    (cc-opts-have-header-include? meta-cc)
+                                    (not (file-exists? tmp-o))
+                                    (not (file-exists? gen-c)))
+                                (run-process [tc.gsc-path
+                                              (if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                              "-c" "-o" tmp-c
+                                              "-module-ref" ref "-linker-name" ref
+                                              gsc-c-opts ... scm-path]
+                                             stdin-redirection: #f
+                                             stdout-redirection: #f
+                                             stderr-redirection: #f
+                                             coprocess: void)
+                                (let* ((eff-ffi? (or ffi? (cc-opts-have-header-include? meta-cc)))
+                                       (hdrs     (cas-compile-sharded-c-to-obj!
+                                                  store tc tmp-c tmp-o
+                                                  track: track
+                                                  ffi?: eff-ffi?
+                                                  extra-cc-opts: norm-cc-opts
+                                                  orig-c-dir: (path-directory (path-expand scm-path))
+                                                  lease: lease))
+                                       (out-ns   (or (cas-file-mtime-ns tmp-o) 0))
+                                       (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                                      (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                        (and (string? post-dig) (string=? scm-dig post-dig)))))
+                                       (outs-spec [(cons "mod.c" tmp-c) (cons "mod.o" tmp-o)]))
+                                  (when same-in?
+                                    (if (not eff-ffi?)
+                                      (cas-publish-manifest! store base-k outs-spec
+                                                             meta: [kind: 'static-mod ref: ref mir-sidecar?: #f]
+                                                             lease: lease detect-drift?: refresh?)
+                                      (when (pair? hdrs)
+                                        (publish-two-level-ffi-manifest!
+                                         store base-k 'gerbil-static-ffi-mod hdrs out-ns outs-spec
+                                         [kind: 'static-ffi-mod ref: ref mir-sidecar?: #f]
+                                         lease detect-drift?: refresh?)))
+                                    (cas-reset-toolchain-faults! store tc.abi-key))
+                                  (with-out-lock
+                                    (lambda ()
+                                      (cas-atomic-place-file! tmp-c c-dest executable?: #f)
+                                      (cas-atomic-place-file! tmp-o o-dest executable?: #f)
+                                      (when (file-exists? bmir-dest)
+                                        (with-catch void (lambda () (delete-file bmir-dest))))))
+                                  #t))
+                               (else
+                                (let* ((same-in?  (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                                       (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                         (and (string? post-dig) (string=? scm-dig post-dig)))))
+                                       (outs-spec [(cons "mod.c" gen-c) (cons "mod.o" tmp-o)]))
+                                  (when same-in?
+                                    (cas-publish-manifest! store base-k outs-spec
+                                                           meta: [kind: 'static-mod ref: ref mir-sidecar?: #f native-obj?: #t]
+                                                           lease: lease detect-drift?: refresh?)
+                                    (cas-reset-toolchain-faults! store tc.abi-key))
+                                  (with-out-lock
+                                    (lambda ()
+                                      (cas-atomic-place-file! gen-c c-dest executable?: #f)
+                                      (cas-atomic-place-file! tmp-o o-dest executable?: #f)
+                                      (when (file-exists? bmir-dest)
+                                        (with-catch void (lambda () (delete-file bmir-dest))))))
+                                  #t))))))
+                        (begin
+                          (run-process [tc.gsc-path
+                                        (if (gerbil-runtime-smp?) ["-:p1"] []) ...
+                                        "-c" "-o" tmp-c
+                                        "-module-ref" ref "-linker-name" ref
+                                        gsc-c-opts ... scm-path]
+                                       stdin-redirection: #f
+                                       stdout-redirection: #f
+                                       stderr-redirection: #f
+                                       coprocess: void)
+                          (let* ((linker-info (or (cas-extract-c-linker-info tmp-c) "")))
+                            (let-values (((meta-cc _mldp _mld meta-pc?)
+                                          (cas-extract-c-meta-info linker-info tc)))
+                              (if meta-pc?
+                                #f
+                                (let* ((eff-ffi? (or ffi? (cc-opts-have-header-include? meta-cc)))
+                                       (tmp-mir  (string-append (path-strip-extension tmp-c) ".mir"))
+                                       (c2m-mir? (and (cas-c2m-compiler? tc.cc tc.cc-family)
+                                                      (file-exists? tmp-mir)))
+                                       (tmp-bmir (and c2m-mir? (string-append tmp-o ".mir.bmir")))
+                                       (eff-cc   (if c2m-mir?
+                                                   (cons "-D___GAMBIT_DIRECT_MIR" norm-cc-opts)
+                                                   norm-cc-opts))
+                                       (hdrs
+                                        (if c2m-mir?
+                                          ;; Overlap Direct-MIR `.mir -> .o.mir.bmir` with `.c -> .o`
+                                          ;; just like `gambuild-C` under `c2m`.
+                                          (let (res
+                                                (cas-parallel-map
+                                                  (lambda (task)
+                                                    (if (eq? task 'mir)
+                                                      (begin
+                                                        (run-process [tc.cc
+                                                                      (cas-track-opt-flags tc track) ...
+                                                                      "-c" "-o" (: tmp-bmir :string)
+                                                                      tmp-mir]
+                                                                     stdin-redirection: #f
+                                                                     stdout-redirection: #f
+                                                                     stderr-redirection: #f
+                                                                     coprocess: void)
+                                                        #f)
+                                                      (cas-compile-sharded-c-to-obj!
+                                                       store tc tmp-c tmp-o
+                                                       track: track
+                                                       ffi?: eff-ffi?
+                                                       extra-cc-opts: eff-cc
+                                                       orig-c-dir: (path-directory (path-expand scm-path))
+                                                       lease: lease)))
+                                                  '(obj mir)))
+                                            (car res))
+                                          (cas-compile-sharded-c-to-obj!
+                                           store tc tmp-c tmp-o
+                                           track: track
+                                           ffi?: eff-ffi?
+                                           extra-cc-opts: eff-cc
+                                           orig-c-dir: (path-directory (path-expand scm-path))
+                                           lease: lease)))
+                                       (out-ns   (or (cas-file-mtime-ns tmp-o) 0))
+                                       (same-in? (and (fx= (cas-toolchain-epoch (cas-store-root store) tc.abi-key) tc-epoch)
+                                                      (let-values (((post-dig _f _n) (cas-scm-file-info scm-path store)))
+                                                        (and (string? post-dig) (string=? scm-dig post-dig)))))
+                                       (outs-spec (if (and tmp-bmir (file-exists? tmp-bmir))
+                                                    [(cons "mod.c" tmp-c)
+                                                     (cons "mod.o" tmp-o)
+                                                     (cons "mod.o.mir.bmir" tmp-bmir)]
+                                                    [(cons "mod.c" tmp-c)
+                                                     (cons "mod.o" tmp-o)])))
+                                  (when same-in?
+                                    (if (not eff-ffi?)
+                                      (cas-publish-manifest! store base-k
+                                                             outs-spec
+                                                             meta: [kind: 'static-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
+                                                             lease: lease
+                                                             detect-drift?: refresh?)
+                                      (when (pair? hdrs)
+                                        (publish-two-level-ffi-manifest!
+                                         store base-k 'gerbil-static-ffi-mod hdrs out-ns
+                                         outs-spec
+                                         [kind: 'static-ffi-mod ref: ref mir-sidecar?: (and tmp-bmir #t)]
+                                         lease
+                                         detect-drift?: refresh?)))
+                                    (cas-reset-toolchain-faults! store tc.abi-key))
+                                  (with-out-lock
+                                    (lambda ()
+                                      (cas-atomic-place-file! tmp-c c-dest executable?: #f)
+                                      (cas-atomic-place-file! tmp-o o-dest executable?: #f)
+                                      (if (and tmp-bmir (file-exists? tmp-bmir))
+                                        (cas-atomic-place-file! tmp-bmir bmir-dest executable?: #f)
+                                        (when (file-exists? bmir-dest)
+                                          (with-catch void (lambda () (delete-file bmir-dest)))))))
+                                  #t)))))))
                     (when (file-exists? work-dir)
                       (with-catch void (lambda () (delete-file-or-directory work-dir #t)))))
                   :boolean))))))))

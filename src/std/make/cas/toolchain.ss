@@ -23,6 +23,7 @@
   CasToolchain-cc-family
   CasToolchain-cc-major
   CasToolchain-cc-version
+  CasToolchain-gambuild-cc-matches?
   CasToolchain-pure-shard-cc
   CasToolchain-pure-shard-cflags
   CasToolchain-flags-obj
@@ -54,6 +55,7 @@
   cas-resolve-direct-mir-mode
   cas-resolve-libmir-path
   cas-toolchain-mir-env
+  cas-toolchain-native-obj-enabled?
   cas-prebuilt-gambit-pch-valid?
   cas-toolchain-prebuilt-pch-valid?
   cas-detect-toolchain
@@ -81,6 +83,7 @@
    (cc-family             :- :symbol)   ; 'clang | 'gcc | 'c2mir | 'tpde | 'other
    (cc-major              :- :fixnum)
    (cc-version            :- :string)
+   (gambuild-cc-matches?  :- :boolean)
    (pure-shard-cc         :? :string)   ; Track-2 pure-shard compiler (c2mir / tpde-llc)
    (pure-shard-cflags     :? :string)
    (flags-obj             :- List)
@@ -872,6 +875,30 @@ END-C
     (or (find-executable-in-path prog)
         prog)))
 
+(def (same-executable-path? (a : :string) (b : :string))
+  => :boolean
+  (let ((ra (resolve-executable-in-path a))
+        (rb (resolve-executable-in-path b)))
+    (:- (or (string=? ra rb)
+            (and (file-exists? ra)
+                 (file-exists? rb)
+                 (with-catch
+                  (lambda (_) #f)
+                  (lambda ()
+                    (string=? (path-normalize ra) (path-normalize rb))))))
+        :boolean)))
+
+(def (cas-toolchain-native-obj-enabled? (tc : CasToolchain))
+  => :boolean
+  (using (tc :- CasToolchain)
+    (:- (and (equal? (getenv "GAMBIT_NATIVE_OBJ" #f) "1")
+             tc.gambuild-cc-matches?
+             (not (cas-c2m-compiler? tc.cc tc.cc-family))
+             (not tc.direct-mir-mode)
+             (not (getenv "CORCXXFLAGS_GAMBUILD" #f))
+             #t)
+        :boolean)))
+
 (def +toolchain-env-keys+
   '("GERBIL_BUILD_RELEASE" "GERBIL_BUILD_OPTIMIZED" "GERBIL_BUILD_DEBUG"
     "GERBIL_BUILD_NO_FAST_CALL" "GERBIL_LOADPATH"
@@ -951,6 +978,12 @@ END-C
          (cfg-cc-flags (cdr cfg-cc-words))
          (eff-cc-words (if (pair? override-cc-words) override-cc-words cfg-cc-words))
          (cc (: (car eff-cc-words) :string))
+         (gambuild-cc-matches?
+          (if (pair? override-cc-words)
+            (and (same-executable-path? cc cfg-cc)
+                 (or (null? (cdr override-cc-words))
+                     (equal? (cdr override-cc-words) cfg-cc-flags)))
+            #t))
          (cc-init-flags
           (let (ovr (cdr eff-cc-words))
             (if (pair? ovr)
@@ -1038,7 +1071,7 @@ END-C
                          p))))))
         (CasToolchain
          abi-key gsc-path gambuild-path gambit-incdir gambit-libdir
-         cc (: family :symbol) (: major :fixnum) cc-ver
+         cc (: family :symbol) (: major :fixnum) cc-ver gambuild-cc-matches?
          (and (not preserve-none?) pure-cc) pure-cflags
          flags-obj flags-dyn flags-exe flags-opt
          defs-obj defs-dyn defs-exe libs
@@ -1150,7 +1183,7 @@ END-C
   (list 'gerbil-cas-toolchain-record
         (toolchain-live-stamps tc)
         tc.abi-key tc.gsc-path tc.gambuild-path tc.gambit-incdir tc.gambit-libdir
-        tc.cc tc.cc-family tc.cc-major tc.cc-version
+        tc.cc tc.cc-family tc.cc-major tc.cc-version tc.gambuild-cc-matches?
         tc.pure-shard-cc tc.pure-shard-cflags
         tc.flags-obj tc.flags-dyn tc.flags-exe tc.flags-opt
         tc.defs-obj tc.defs-dyn tc.defs-exe tc.libs
@@ -1162,13 +1195,14 @@ END-C
   => (Maybe CasToolchain)
   (match d
     (['gerbil-cas-toolchain-record stamps
-      abi gsc gb inc lib cc fam maj ver pcc pcf
+      abi gsc gb inc lib cc fam maj ver gb-cc-match pcc pcf
       fo fd fe fopt dobj ddyn dexe libs pnone tspch pmode ldr loc pmap
       mir-sup dmir lmir lmir-dig]
      (let (tc (CasToolchain
                (: abi :string) (: gsc :string) (: gb :string)
                (: inc :string) (: lib :string) (: cc :string)
                (: fam :symbol) (: maj :fixnum) (: ver :string)
+               (: gb-cc-match :boolean)
                pcc pcf (: fo List) (: fd List) (: fe List) (: fopt List)
                (: dobj List) (: ddyn List) (: dexe List) (: libs List)
                (: pnone :boolean) (: tspch :boolean) pmode
