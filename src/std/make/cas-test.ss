@@ -3213,4 +3213,69 @@
                               => 1)
                        (check (file-exists? c-ssi) => #f)
                        (check (file-exists? b-ssi) => #t)
-                       (check (file-exists? b-o1) => #t))))))))))
+                       (check (file-exists? b-o1) => #t))
+
+                   ;; 46. Prefix-free (`pkg-prefix = #f` / `""`) reconcile MUST NOT prune
+                   ;;     unlisted modules in the shared `""` bucket when a narrower or
+                   ;;     unrelated prefix-free `srcdir` omits their `.ss` source:
+                   (let* ((pf-store  (open-cas-store (path-expand "cas-pf-reconcile" root)))
+                          (pf-src    (path-expand "pf-src" root))
+                          (pf-lib    (path-expand "pf-lib" root))
+                          (p-ss      (path-expand "prod/value.ss" pf-src))
+                          (c-ss      (path-expand "cons/main.ss" pf-src))
+                          (p-ssi     (path-expand "prod/value.ssi" pf-lib))
+                          (c-ssi     (path-expand "cons/main.ssi" pf-lib))
+                          (c-static  (path-expand "static/cons__main.scm" pf-lib))
+                          (ak-p      (make-string 64 #\d))
+                          (ak-c      (make-string 64 #\e)))
+                     (for-each create-directory* [(path-directory p-ss) (path-directory c-ss)
+                                                  (path-directory p-ssi) (path-directory c-ssi)
+                                                  (path-directory c-static)])
+                     (write-file-string p-ss "(export value) (def value 1)\n")
+                     (write-file-string c-ss "(export answer) (def answer 1)\n")
+                     (write-file-string p-ssi "prod ssi")
+                     (write-file-string c-ssi "cons ssi")
+                     (write-file-string c-static "cons static")
+                     (cas-projection-record-module! pf-lib #f 'prod/value ak-p
+                                                    srcdir: pf-src srcpath: p-ss
+                                                    expected-rels: '("prod/value.ssi"))
+                     (cas-projection-record-module! pf-lib #f 'cons/main ak-c
+                                                    srcdir: pf-src srcpath: c-ss
+                                                    expected-rels: '("cons/main.ssi" "static/cons__main.scm"))
+                     ;; Narrower prefix-free view drops `cons/main.ss` from transient `srcdir`:
+                     (delete-file c-ss)
+                     (check (cas-projection-reconcile-buildspec!
+                             pf-store pf-lib #f
+                             [(cons 'prod/value "prod/value.ss")]
+                             srcdir: pf-src)
+                            => 0)
+                     (check (file-exists? p-ssi) => #t)
+                     (check (file-exists? c-ssi) => #t)
+                     (check (file-exists? c-static) => #t))
+
+                   ;; 47. Non-relocatable Stage-0 output embedding absolute `srcdir`
+                   ;;     (e.g. `(this-source-file)` / `(yuanxu!)`) MUST NOT be published
+                   ;;     to cross-worktree CAS, while relocatable siblings ARE published:
+                   (let* ((nr-store  (open-cas-store (path-expand "cas-nonreloc" root)))
+                          (nr-src    (path-expand "nr-src" root))
+                          (nr-lib    (path-expand "nr-lib" root))
+                          (bad-ss    (path-expand "init.ss" nr-src))
+                          (ok-ss     (path-expand "pure.ss" nr-src))
+                          (bad-scm   (path-expand "nrpkg/init~0.scm" nr-lib))
+                          (bad-ssi   (path-expand "nrpkg/init.ssi" nr-lib))
+                          (ok-scm    (path-expand "nrpkg/pure~0.scm" nr-lib))
+                          (ok-ssi    (path-expand "nrpkg/pure.ssi" nr-lib)))
+                     (for-each create-directory* [nr-src (path-expand "nrpkg" nr-lib)])
+                     (write-file-string bad-ss "(export origin) (def origin (this-source-file))\n")
+                     (write-file-string ok-ss "(export x) (def x 42)\n")
+                     (write-file-string bad-scm
+                       (string-append "(define nrpkg/init#origin \"" (path-normalize bad-ss) "\")\n"))
+                     (write-file-string bad-ssi "prelude: :gerbil/core\npackage: nrpkg\n")
+                     (write-file-string ok-scm "(define nrpkg/pure#x 42)\n")
+                     (write-file-string ok-ssi "prelude: :gerbil/core\npackage: nrpkg\n")
+                     (check (cas-stage0-commit! nr-store "nrpkg" 'nrpkg/init bad-ss nr-src nr-lib
+                                                '() '() '() '(O1) [bad-scm bad-ssi] '())
+                            => #f)
+                     (check (string? (cas-stage0-commit! nr-store "nrpkg" 'nrpkg/pure ok-ss nr-src nr-lib
+                                                         '() '() '() '(O1) [ok-scm ok-ssi] '()))
+                            => #t))))))))))

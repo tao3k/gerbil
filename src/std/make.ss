@@ -1390,9 +1390,12 @@ TODO:
              (reuse-inproc?
               (and (not (settings-dependency-processes config))
                    (not (getenv "GERBIL_GXC" #f))
-                   exp-tbl
-                   (hash-key? exp-tbl srcpath)
-                   s0-mx))
+                   s0-mx
+                   (or (and exp-tbl (hash-key? exp-tbl srcpath))
+                       ;; When a caller installs a custom `current-expander-module-import`
+                       ;; hook, child `gxc` workers cannot observe it; run Stage-0
+                       ;; in-process under `s0-mx` while keeping native `gsc` pooled.
+                       (not (eq? (current-expander-module-import) core-import-module)))))
              (res
               (if reuse-inproc?
                 (let (log (string-append stem ".log"))

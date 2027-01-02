@@ -755,9 +755,27 @@
                          lease: (lease :? CasLease := #f))
   => (Maybe :string)
   (using (tc (cas-current-toolchain) :- CasToolchain)
-    (let ((post-akey (stage0-action-key store tc pkg-prefix mod-id srcpath srcdir libdir
-                                        search-paths import-ids extra-inputs gxc-opts-sig))
-          (rel-jobs  (relativize-native-jobs native-jobs libdir)))
+    (let* ((post-akey   (stage0-action-key store tc pkg-prefix mod-id srcpath srcdir libdir
+                                           search-paths import-ids extra-inputs gxc-opts-sig))
+           (rel-jobs    (relativize-native-jobs native-jobs libdir))
+           (raw-srcdir  (if (and (string? srcdir) (not (string-empty? srcdir)))
+                          (path-strip-trailing-directory-separator (path-expand srcdir))
+                          ""))
+           (norm-srcdir (if (and (string? srcdir) (not (string-empty? srcdir)))
+                          (path-strip-trailing-directory-separator (path-normalize srcdir))
+                          ""))
+           (embeds-srcdir?
+            (lambda (path)
+              (and (or (not (string-empty? raw-srcdir)) (not (string-empty? norm-srcdir)))
+                   (with-catch
+                    (lambda (_) #t)
+                    (lambda ()
+                      (let (txt (read-file-string path))
+                        (or (and (not (string-empty? norm-srcdir))
+                                 (string-contains txt norm-srcdir) #t)
+                            (and (not (string-empty? raw-srcdir))
+                                 (not (string=? raw-srcdir norm-srcdir))
+                                 (string-contains txt raw-srcdir) #t)))))))))
       (cond
        ((and expected-pre-key
              (or (not post-akey) (not (string=? expected-pre-key post-akey))))
@@ -826,14 +844,24 @@
                          (rel (and (file-exists? f) (relativize-under f libdir))))
                     (if (not rel)
                       (lp (cdr outs) pairs #f)
-                      (let (phi-nh?
-                            (and (string-suffix? ".scm" rel)
-                                 (not (string-prefix? "static/" rel))
-                                 (not (string-suffix? "~0.scm" rel))
-                                 (not (string-suffix? "~0~types.scm" rel))
-                                 (let-values (((_d _ffi nh?) (cas-scm-file-info f store)))
-                                   nh?)))
-                        (if phi-nh?
+                      (let* ((phi-nh?
+                              (and (string-suffix? ".scm" rel)
+                                   (not (string-prefix? "static/" rel))
+                                   (not (string-suffix? "~0.scm" rel))
+                                   (not (string-suffix? "~0~types.scm" rel))
+                                   (let-values (((_d _ffi nh?) (cas-scm-file-info f store)))
+                                     nh?)))
+                             ;; Reject non-relocatable Stage-0 artifacts that bake the
+                             ;; workspace's absolute `srcdir` path (e.g. `(this-source-file)`,
+                             ;; `(defbuild-script)`, `(yuanxu!)`) into emitted `.scm`/`.ssi`,
+                             ;; preventing cross-worktree CAS poisoning when the originating
+                             ;; worktree or temp directory is later removed or relocated.
+                             (srcdir-nh?
+                              (and (not phi-nh?)
+                                   (or (string-suffix? ".scm" rel)
+                                       (string-suffix? ".ssi" rel))
+                                   (embeds-srcdir? f))))
+                        (if (or phi-nh? srcdir-nh?)
                           (lp (cdr outs) pairs #f)
                           (lp (cdr outs) (cons (cons rel f) pairs) #t))))))))
             (Maybe :string)))))))
@@ -1234,6 +1262,7 @@
                                           clean-noop?: (clean-noop? : :boolean := #f))
   => :fixnum
   (let ((pk               (or pkg-prefix "__root__"))
+        (named-pkg?       (and (string? pkg-prefix) (not (string-empty? pkg-prefix))))
         (active-src-map   (make-hash-table-eq))
         (pruned-mods      0)
         (all-action-keys  '())
@@ -1286,6 +1315,7 @@
                                    (let* ((row     (hash-get mtbl recorded-mid))
                                           (rel-src (if row (: (cadr row) :string) "")))
                                      (not (and srcdir
+                                               named-pkg?
                                                (recorded-module-source-missing?
                                                 srcdir pkg-prefix (: recorded-mid :symbol) rel-src))))))
                              (hash-keys mtbl)))))
@@ -1317,6 +1347,7 @@
                            (rel-src (if row (: (cadr row) :string) ""))
                            (prune?  (or authoritative-clean?
                                         (and srcdir
+                                             named-pkg?
                                              (recorded-module-source-missing?
                                               srcdir pkg-prefix (: recorded-mid :symbol) rel-src)))))
                       (when prune?
