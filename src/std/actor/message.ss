@@ -16,6 +16,16 @@
   ((thread : :thread))               ; the peer actor thread
   final: #t)
 
+;; direct zero-hop in-process reply peer carrying a generation-guarded
+;; Completion callback so local actor RPC bypasses reply Envelopes and
+;; caller mailbox contention while remaining ABA-free on timeout/reuse
+(defstruct (DirectReplyPeer Source Peer)
+  ((deliver  :  (Fn (:t :t :fixnum) :boolean))
+   (target   :  :t)
+   (protocol :  :string)
+   (gen      :  :fixnum))
+  final: #t)
+
 ;; ensemble-wide actor handles
 (defstruct (Handle Source Peer)
   ((host  : :string)                 ; the actor host; if empty, implies the local actor host
@@ -53,8 +63,33 @@
    (auth     :? Auth := #f))        ; optional locally, required across hosts
   final: #t)
 
+;; Fast positional constructors bypassing keyword-dispatch for internal actor
+;; hot paths; slot order matches `Continue::t` and `Envelope::t` exactly.
+(def (%make-continue (protocol :- :string) (auth : :t := #f))
+  => Continue
+  (:- (##structure Continue::t protocol auth) Continue))
+
+(def (%make-envelope (source   :- Peer)
+                     (dest     :- Peer)
+                     (message  :  :t)
+                     (protocol :- :string)
+                     (continue :- (Maybe Continue) := #f)
+                     (expire   :- (Maybe :integer) := #f)
+                     (auth     :- (Maybe Auth)     := #f))
+  => Envelope
+  (:- (##structure Envelope::t source dest message protocol continue expire auth) Envelope))
+
 (def (envelope-expired? (e : Envelope)
                         (now #f :? :integer))
   => :boolean
-  (and e.expire
-       (<= e.expire (or now (current-time-seconds)))))
+  (let ((exp e.expire))
+    (if exp
+      (if now
+        (<= exp now)
+        (if (and (##fixnum? exp)
+                 (fx> exp -1000000000000000)
+                 (fx< exp  1000000000000000))
+          ;; For any integer `exp` exact in IEEE-754 double, `exp <= floor(t)` iff `exp <= t`.
+          (##fl<= (##fixnum->flonum exp) (##current-time-point))
+          (<= exp (current-time-seconds))))
+      #f)))

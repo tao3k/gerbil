@@ -234,6 +234,17 @@ build_gambit() {
           cp -v gambit/$f "${GERBIL_BUILD_PREFIX}/lib"
       fi
   done
+  if [ -f gambit/lib/srfi/226/226.scm ]; then
+      mkdir -p "${GERBIL_BUILD_PREFIX}/lib/srfi/226"
+      cp -v gambit/lib/srfi/226/226\#.scm "${GERBIL_BUILD_PREFIX}/lib/srfi/226"
+      env LD_LIBRARY_PATH="${LD_LIBRARY_PATH}" \
+        DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH}" \
+        DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH}" \
+        "${GERBIL_BUILD_PREFIX}/bin/gsc" \
+        "-:~~bin=${GERBIL_BUILD_PREFIX}/bin,~~lib=${PWD}/gambit/lib,~~include=${GERBIL_BUILD_PREFIX}/include,p1" \
+        -o "${GERBIL_BUILD_PREFIX}/lib/srfi/226/226.o1" \
+        "${PWD}/gambit/lib/srfi/226/226.scm" || die
+  fi
 
   # with --enable-targets=js
   if grep -q '^BUILD_TARGETS = .*js' gambit/lib/makefile; then

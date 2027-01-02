@@ -183,6 +183,13 @@
     "sync/wg"
     "sync/nursery"
 
+    "control/runtime"
+    "control/prompt"
+    "control/marks"
+    "control/effect"
+    "control/generator"
+    "control"
+
     "make"
     "build-script"
 
@@ -462,6 +469,7 @@
     "actor/state"
     (gxc: "actor/interaction" ,@(include-gambit-sharp))
     "actor/proto"
+    "actor/nursery"
     "actor/serde"
     "actor/api"
     "actor"

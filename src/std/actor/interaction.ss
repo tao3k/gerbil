@@ -3,6 +3,7 @@
 ;;; actor interaction primitives
 (import :std/error
         :std/stxparam
+        :std/sync/atomic
         :std/time/time
         :std/time/precise
         ./message
@@ -13,14 +14,34 @@
 ;; default reply timeout in seconds
 (def default-reply-timeout 5)
 
+;; Notify target actor's 128B-padded atomic `inbox-seq` after queueing a
+;; local mailbox message iff the target is actively spinning in
+;; `%mailbox-spin-wait!` (`inbox-waiters > 0`). Under N:1 fan-in when the
+;; server is busy (`inbox-waiters == 0`), senders perform a single MESI-Shared
+;; acquire load with zero atomic RMW cache-line bouncing.
+(def (%notify-local-inbox! (thread :- :thread))
+  => :void
+  (when (actor-thread? thread)
+    (let ((st (actor-thread-state-acquire thread)))
+      (when (ActorState? st)
+        (using (st :- ActorState)
+          (when (fx> (atomic-fxbox-ref st.inbox-waiters 'acquire) 0)
+            (atomic-fxbox+/fetch! st.inbox-seq 1 'release))))))
+  (void))
+
 ;; send a message envelope
 (def (send-message! (e : Envelope))
   => :void
   (unless (envelope-expired? e)
     (cond
+     ((DirectReplyPeer? e.dest)
+      (using (dest e.dest : DirectReplyPeer)
+        (dest.deliver dest.target e.message dest.gen)
+        (void)))
      ((LocalActor? e.dest)
       (using (dest e.dest : LocalActor)
-        (thread-send dest.thread e)))
+        (thread-send dest.thread e)
+        (%notify-local-inbox! dest.thread)))
      ((or (Handle? e.dest) (ActorGroup? e.dest))
       (let (host (actor-local-host))
         (host.send! e)))
@@ -36,16 +57,21 @@
    (in-reply.continue
     => (lambda ((reply :- Continue))
          (let (dest in-reply.source)
-           (send-message!
-            (Envelope source: (actor-local-peer)
-                      dest: dest
-                      message: msg
-                      protocol: reply.protocol
-                      continue: continue
-                      expire: in-reply.expire
-                      ;; This is a hint for the sending Host, not the request's
-                      ;; opposite-direction proof, nonce or signature.
-                      auth: (and reply.auth (Auth auth: reply.auth)))))))
+           (if (and (DirectReplyPeer? dest) (not continue))
+             (unless (envelope-expired? in-reply)
+               (using (dest :- DirectReplyPeer)
+                 (dest.deliver dest.target msg dest.gen)
+                 (void)))
+             (send-message!
+              (%make-envelope (actor-local-peer)
+                              dest
+                              msg
+                              reply.protocol
+                              continue
+                              in-reply.expire
+                              ;; This is a hint for the sending Host, not the request's
+                              ;; opposite-direction proof, nonce or signature.
+                              (and reply.auth (Auth auth: reply.auth))))))))
    (else
     (raise-bad-argument send-reply! "reply not expected" in-reply))))
 
@@ -58,10 +84,7 @@
          (protocol : :string))
   => :void
   (send-message!
-   (Envelope source: (actor-local-peer)
-             dest: dest
-             message: msg
-             protocol: protocol)))
+   (%make-envelope (actor-local-peer) dest msg protocol)))
 
 ;; sends a message with a reply continuation
 ;; and returns the message in the reply envelope
@@ -92,12 +115,12 @@
          (deadline (or expire (+ (##current-time-point) timeo)))
          (expire (exact (ceiling deadline))))
     (send-message!
-     (Envelope source: (actor-local-peer)
-               dest: dest
-               message: msg
-               protocol: protocol
-               expire: expire
-               continue: (Continue protocol: reply-protocol)))
+     (%make-envelope (actor-local-peer)
+                     dest
+                     msg
+                     protocol
+                     (%make-continue reply-protocol)
+                     expire))
     (<- protocol: reply-protocol
         timeout: (seconds->time deadline)
         (_ @envelope))))
@@ -167,7 +190,7 @@
                        (cond
                         ((and (not else-clause) (not timeout))
                          #'(let loop ()
-                             (let (next (thread-mailbox-next))
+                             (let (next (%mailbox-next-blocking))
                                (recv-e next))))
                         (else-clause
                          (with-syntax (((else-body ...) else-clause))
@@ -180,7 +203,7 @@
                          (with-syntax ((timeo timeout))
                            #'(let (expiry (reaction-timeout timeo))
                                (let loop ()
-                                 (let (next (thread-mailbox-next expiry mailbox-timeout))
+                                 (let (next (%mailbox-next-timeout expiry))
                                    (if (eq? next mailbox-timeout)
                                      (begin
                                        (thread-mailbox-rewind)
@@ -311,20 +334,110 @@
 ;; mailbox utilities
 (def mailbox-timeout '#(timeout))
 (def mailbox-empty '#(empty))
+(def %mailbox-spin-iters 64)
+
+;; On SMP (p > 1), return the current actor's ActorState (lazily initialized)
+;; for lock-free adaptive inbox-seq spinning; on -:p1 or non-actor threads,
+;; return #f so zero spin runs.
+(def (%mailbox-self-actor-state)
+  => (Maybe ActorState)
+  (cond-expand
+   (gerbil-smp
+    (if (fx> (##current-vm-processor-count) 1)
+      (let ((self (current-thread)))
+        (if (actor-thread? self)
+          (or (let ((st (actor-thread-state-acquire self)))
+                (and (ActorState? st) (:- st ActorState)))
+              (actor-local-state))
+          #f))
+      #f))
+   (else #f)))
+
+;; Bounded interruptible adaptive spin on per-actor atomic `inbox-seq`
+;; strictly outside `mb.mutex` (STW-GC and async `##thread-intr!` safe).
+;; Returns `#t` if `inbox-seq` advanced during the spin, `#f` on spin expiry.
+(def (%mailbox-spin-wait! (st :- ActorState) (snap :- :fixnum))
+  => :boolean
+  (declare (interrupts-enabled))
+  (let ((seq st.inbox-seq))
+    (let lp ((i 0)) => :boolean
+      (cond
+       ((not (fx= (atomic-fxbox-ref seq 'acquire) snap))
+        #t)
+       ((fx< i %mailbox-spin-iters)
+        (atomic-pause!)
+        (lp (fx+ i 1)))
+       (else
+        #f)))))
+
+;; Blocking mailbox next with bounded SMP adaptive spin on `inbox-seq` before
+;; parking on Gambit's `thread-mailbox-next`. Plain `thread-send` always wakes
+;; through the fallback `thread-mailbox-next` with zero lost wakeups.
+(def (%mailbox-next-blocking)
+  (let ((first (mailbox-next)))
+    (if (not (eq? first mailbox-empty))
+      first
+      (let ((st (%mailbox-self-actor-state)))
+        (if st
+          (using (st :- ActorState)
+            (let ((snap (atomic-fxbox-ref st.inbox-seq 'acquire)))
+              (atomic-fxbox-set! st.inbox-waiters 1 'sequentially-consistent)
+              ;; Re-check once after publishing `inbox-waiters=1` to close window.
+              (let ((second (mailbox-next)))
+                (if (not (eq? second mailbox-empty))
+                  (begin
+                    (atomic-fxbox-set! st.inbox-waiters 0 'relaxed)
+                    second)
+                  (let ((woke? (%mailbox-spin-wait! st snap)))
+                    (atomic-fxbox-set! st.inbox-waiters 0 'relaxed)
+                    (if woke?
+                      (let ((third (mailbox-next)))
+                        (if (not (eq? third mailbox-empty))
+                          third
+                          (thread-mailbox-next)))
+                      (thread-mailbox-next)))))))
+          (thread-mailbox-next))))))
+
+;; Timed mailbox next with bounded SMP adaptive spin before parking on
+;; Gambit's `thread-mailbox-next`. Skips spinning if `expiry` is already past.
+(def (%mailbox-next-timeout expiry)
+  (let ((first (mailbox-next)))
+    (if (not (eq? first mailbox-empty))
+      first
+      (if (and (time? expiry)
+               (##fl<= (time->seconds expiry) (##current-time-point)))
+        (thread-mailbox-next expiry mailbox-timeout)
+        (let ((st (%mailbox-self-actor-state)))
+          (if st
+            (using (st :- ActorState)
+              (let ((snap (atomic-fxbox-ref st.inbox-seq 'acquire)))
+                (atomic-fxbox-set! st.inbox-waiters 1 'sequentially-consistent)
+                (let ((second (mailbox-next)))
+                  (if (not (eq? second mailbox-empty))
+                    (begin
+                      (atomic-fxbox-set! st.inbox-waiters 0 'relaxed)
+                      second)
+                    (let ((woke? (%mailbox-spin-wait! st snap)))
+                      (atomic-fxbox-set! st.inbox-waiters 0 'relaxed)
+                      (if woke?
+                        (let ((third (mailbox-next)))
+                          (if (not (eq? third mailbox-empty))
+                            third
+                            (thread-mailbox-next expiry mailbox-timeout)))
+                        (thread-mailbox-next expiry mailbox-timeout)))))))
+            (thread-mailbox-next expiry mailbox-timeout)))))))
 
 (cond-expand
  (gerbil-smp
   (extern namespace: #f
-    macro-mailbox-mutex
-    macro-mutex-lock!
-    macro-mutex-unlock!)
+    macro-mailbox-mutex)
   (def (mailbox-next)
     (declare (not interrupts-enabled))
     (let* ((mb
             (##thread-mailbox-get! (macro-current-thread)))
            (mutex
             (macro-mailbox-mutex mb)))
-      (macro-mutex-lock! mutex #f (macro-current-thread))
+      (##mutex-lock! mutex)
       (let* ((cursor
               (macro-mailbox-cursor mb))
              (next
@@ -336,10 +449,10 @@
         (if (##pair? next2)
           (let ((result (macro-fifo-elem next2)))
             (macro-mailbox-cursor-set! mb next)
-            (macro-mutex-unlock! mutex)
+            (##mutex-unlock! mutex)
             result)
           (begin
-            (macro-mutex-unlock! mutex)
+            (##mutex-unlock! mutex)
             mailbox-empty)))))
   ;; Removes the current message and returns the next without rewinding the cursor.
   (def (mailbox-extract-and-next)
@@ -348,7 +461,7 @@
             (##thread-mailbox-get! (macro-current-thread)))
            (mutex
             (macro-mailbox-mutex mb)))
-      (macro-mutex-lock! mutex #f (macro-current-thread))
+      (##mutex-lock! mutex)
       (let* ((cursor
               (macro-mailbox-cursor mb))
              (result
@@ -367,7 +480,7 @@
                       (macro-mailbox-cursor-set! mb current)
                       mailbox-empty)))
                 mailbox-empty)))
-        (macro-mutex-unlock! mutex)
+        (##mutex-unlock! mutex)
         result))))
  (else
   (def (mailbox-next)
